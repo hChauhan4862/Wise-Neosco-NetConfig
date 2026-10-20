@@ -62,3 +62,52 @@ export function usernameProblem(value: string): string | null {
   return null;
 }
 
+/** A password used only to log in (e.g. the factory cisco/cisco): any length. */
+export function loginPasswordProblem(value: string): string | null {
+  if (!value) return "Password is required.";
+  const c = charProblem("Password", value);
+  if (c) return c;
+  if (value.length > MAX_LEN) return `Password must be at most ${MAX_LEN} characters.`;
+  return null;
+}
+
+const rev = (s: string) => [...s].reverse().join("");
+
+/** All problems of the reset credential, in rule order (empty = OK). */
+export function resetCredentialProblems(username: string, password: string): string[] {
+  const out: string[] = [];
+  const u = usernameProblem(username);
+  if (u) out.push(u);
+  else if (username.toLowerCase() === "cisco")
+    out.push("Username must not be the factory default “cisco”: the switch asks for a new username.");
+  if (!password) return [...out, "Password is required."];
+  const c = charProblem("Password", password);
+  if (c) out.push(c);
+  const rule = (n: number, why: string) => out.push(`Rule ${n}: ${why}`);
+  if (password.length < MIN_LEN) rule(1, `at least ${MIN_LEN} characters (has ${password.length}).`);
+  if (password.length > MAX_LEN) rule(1, `at most ${MAX_LEN} characters.`);
+  const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(password)).length;
+  if (classes < 3) rule(2, "use at least 3 of: lowercase, uppercase, digits, special characters.");
+  const l = password.toLowerCase();
+  const rep = /(.)\1\1\1/.exec(password);
+  if (rep) rule(3, `“${rep[1]}” is repeated more than 3 times in a row.`);
+  for (let i = 0; i + 2 < l.length; i++) {
+    const s = l.slice(i, i + 3);
+    if (!/^[0-9]{3}$/.test(s) && !/^[a-z]{3}$/.test(s)) continue;
+    const [a, b, c2] = [s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2)];
+    if (Math.abs(b - a) === 1 && b - a === c2 - b) {
+      rule(4, `“${password.slice(i, i + 3)}” is 3 sequential characters (like abc, 123, 321).`);
+      break;
+    }
+  }
+  const lu = username.trim().toLowerCase();
+  if (lu && (l.includes(lu) || l.includes(rev(lu)))) rule(5, "must not contain the username or the username reversed.");
+  const vendor = VENDOR_WORDS.find((w) => l.includes(w) || l.includes(rev(w)));
+  if (vendor) rule(6, `must not contain the manufacturer or product name (“${vendor}”) or its reverse.`);
+  // Rule 7: strip digits/symbols from the ends ("Welcome@2024" → "welcome").
+  const core = l.replace(/^[^a-z]+|[^a-z]+$/g, "");
+  const word = DICTIONARY.find((w) => l === w || core === w || l.includes(w));
+  if (word) rule(7, `“${word}” is a common dictionary or breached password.`);
+  return out;
+}
+
