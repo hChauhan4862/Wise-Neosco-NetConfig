@@ -215,3 +215,16 @@ export const TABLES: TableDef[] = [
   },
 ];
 
+/** Which sheets each sheet refers to (TABLES is ordered so these come first). */
+export const DEPENDS: Record<TableId, string[]> = {
+  locations: [],
+  networks: [],
+  models: [],
+  credentials: [],
+  vlans: ["Networks"],
+  switches: ["Models", "Locations", "VLANs", "Credentials"],
+  ports: ["Switches", "VLANs"],
+  endpoints: ["Switches", "Ports", "VLANs", "Models", "Locations"],
+  policies: ["Switches"],
+};
+
