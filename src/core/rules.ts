@@ -45,3 +45,20 @@ const DICTIONARY = [
   "manager",
 ];
 
+export function charProblem(label: string, value: string): string | null {
+  for (const c of value) {
+    if (c === "?") return `${label} cannot contain “?”: the Cisco CLI treats “?” as the help key.`;
+    if (/\s/.test(c)) return `${label} cannot contain spaces.`;
+    const code = c.codePointAt(0)!;
+    if (code < 0x21 || code > 0x7e) return `${label} can only use printable ASCII characters (“${c}” is not allowed).`;
+  }
+  return null;
+}
+
+/** Any username the CLI accepts. */
+export function usernameProblem(value: string): string | null {
+  if (!value) return "Username is required.";
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(value)) return "Username must be 1–32 characters: letters, digits, “.”, “_” or “-”.";
+  return null;
+}
+
