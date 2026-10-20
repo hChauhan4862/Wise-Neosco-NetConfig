@@ -35,3 +35,34 @@ describe("C1300 password rules", () => {
   it("CLI characters", () => expect(p("netadmin", "Neo Plant-27x?").join()).toMatch(/spaces|help key/));
 });
 
+describe("validation", () => {
+  it("sample site is clean", () => {
+    const issues = validate(sampleSite().tables).filter((i) => i.severity === "error");
+    expect(issues).toEqual([]);
+  });
+  it("finds IP plan problems", () => {
+    const t: Tables = emptyTables();
+    t.vlans = [
+      { vlan: 10, name: "A", subnet: "10.0.10.0/24", gateway: "10.0.10.1", dhcpStart: "10.0.10.100", dhcpEnd: "10.0.10.50" },
+      { vlan: 20, name: "B", subnet: "10.0.10.128/25", gateway: "10.0.11.1" },
+    ];
+    t.switches = [
+      { name: "SW1", mgmtVlan: 10, mgmtIp: "10.0.20.2" },
+      { name: "CORE", mgmtVlan: 20, mgmtIp: "10.0.11.1" },
+    ];
+    t.vlans[1].gatewayDevice = "core";
+    t.endpoints = [{ name: "CAM", vlan: 10, ip: "10.0.10.1" }];
+    t.ports = [{ switch: "SW9", port: "gi1/0/1", mode: "access", accessVlan: 30 }];
+    const msgs = validate(t).map((i) => i.message).join("\n");
+    expect(msgs).toMatch(/DHCP Start is after DHCP End/);
+    expect(msgs).toMatch(/overlaps VLAN 10/);
+    expect(msgs).toMatch(/Gateway 10.0.11.1 is outside/);
+    expect(msgs).toMatch(/10.0.20.2 is outside VLAN 10/);
+    expect(msgs).toMatch(/also used by the gateway of VLAN 10/);
+    expect(msgs).toMatch(/Switch “SW9” is not in the Switches sheet/);
+    expect(msgs).toMatch(/VLAN 30 is not in the VLANs sheet/);
+    // The switch that routes a VLAN may use its gateway as management IP.
+    expect(msgs).not.toMatch(/10.0.11.1 is also used/);
+  });
+});
+
