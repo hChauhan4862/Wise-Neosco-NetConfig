@@ -55,3 +55,22 @@ export function diffTables(current: Tables, incoming: Partial<Tables>): TableDif
   });
 }
 
+/**
+ * The tables after import. With `deleteMissing` false, rows missing from the file
+ * are kept (add & update only).
+ */
+export function applyDiff(current: Tables, diffs: TableDiff[], deleteMissing: boolean): Tables {
+  const out = { ...current };
+  for (const d of diffs) {
+    if (!d.inFile) continue;
+    const rows: Row[] = [];
+    for (const r of d.rows) {
+      if (r.status === "deleted") {
+        if (!deleteMissing) rows.push(r.before!);
+      } else rows.push(r.after!);
+    }
+    out[d.table] = rows;
+  }
+  return out;
+}
+
