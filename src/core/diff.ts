@@ -74,3 +74,8 @@ export function applyDiff(current: Tables, diffs: TableDiff[], deleteMissing: bo
   return out;
 }
 
+export function totals(diffs: TableDiff[]): Record<RowStatus, number> {
+  const t: Record<RowStatus, number> = { new: 0, changed: 0, deleted: 0, same: 0 };
+  for (const d of diffs) if (d.inFile) for (const k of Object.keys(t) as RowStatus[]) t[k] += d.counts[k];
+  return t;
+}
