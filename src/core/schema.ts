@@ -233,3 +233,13 @@ export const TABLE: Record<TableId, TableDef> = Object.fromEntries(TABLES.map((t
   TableDef
 >;
 
+export interface SiteInfo {
+  name: string;
+  location: string;
+  notes: string;
+  /** Settings every managed switch gets. */
+  domain?: string;
+  dns?: string;
+  ntp?: string;
+}
+
