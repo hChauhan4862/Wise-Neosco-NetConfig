@@ -252,3 +252,5 @@ export const SITE_FIELDS: { key: keyof SiteInfo; label: string }[] = [
   { key: "ntp", label: "NTP servers" },
 ];
 
+export type Tables = Record<TableId, Row[]>;
+
