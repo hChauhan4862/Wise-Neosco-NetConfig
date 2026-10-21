@@ -107,3 +107,14 @@ export class Vault {
   }
 }
 
+async function unwrapRaw(meta: VaultMeta, password: string): Promise<Uint8Array> {
+  const k = await kek(password, unb64(meta.kdf.salt), meta.kdf.iterations);
+  try {
+    return new Uint8Array(
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(meta.wrapped.iv) as BufferSource }, k, unb64(meta.wrapped.ct) as BufferSource),
+    );
+  } catch {
+    throw new WrongPassword();
+  }
+}
+
