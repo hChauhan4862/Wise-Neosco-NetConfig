@@ -243,3 +243,12 @@ export interface SiteInfo {
   ntp?: string;
 }
 
+export const SITE_FIELDS: { key: keyof SiteInfo; label: string }[] = [
+  { key: "name", label: "Site name" },
+  { key: "location", label: "Location" },
+  { key: "notes", label: "Notes" },
+  { key: "domain", label: "Domain name" },
+  { key: "dns", label: "DNS servers" },
+  { key: "ntp", label: "NTP servers" },
+];
+
