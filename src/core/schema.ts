@@ -228,3 +228,8 @@ export const DEPENDS: Record<TableId, string[]> = {
   policies: ["Switches"],
 };
 
+export const TABLE: Record<TableId, TableDef> = Object.fromEntries(TABLES.map((t) => [t.id, t])) as Record<
+  TableId,
+  TableDef
+>;
+
