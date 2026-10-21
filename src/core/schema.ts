@@ -254,3 +254,13 @@ export const SITE_FIELDS: { key: keyof SiteInfo; label: string }[] = [
 
 export type Tables = Record<TableId, Row[]>;
 
+export interface Site {
+  id: string;
+  info: SiteInfo;
+  tables: Tables;
+  createdAt: number;
+  updatedAt: number;
+  /** Time of the last Excel export; a reminder shows while updatedAt is newer. */
+  exportedAt: number | null;
+}
+
