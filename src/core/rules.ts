@@ -111,3 +111,5 @@ export function resetCredentialProblems(username: string, password: string): str
   return out;
 }
 
+/** A short example the user can copy (used as a hint). */
+export const RESET_EXAMPLE = "Neo#Plant-27x";
