@@ -118,3 +118,12 @@ async function unwrapRaw(meta: VaultMeta, password: string): Promise<Uint8Array>
   }
 }
 
+function importDek(raw: Uint8Array): Promise<CryptoKey> {
+  // Not extractable: page scripts cannot read the key back out.
+  return crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export function masterPasswordProblem(pw: string): string | null {
+  if (pw.length < MIN_MASTER) return `Use at least ${MIN_MASTER} characters.`;
+  return null;
+}
