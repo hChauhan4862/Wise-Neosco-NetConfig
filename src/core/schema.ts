@@ -264,3 +264,34 @@ export interface Site {
   exportedAt: number | null;
 }
 
+export function emptyTables(): Tables {
+  return { locations: [], networks: [], models: [], credentials: [], vlans: [], switches: [], ports: [], endpoints: [], policies: [] };
+}
+
+export function newSite(name: string): Site {
+  const now = Date.now();
+  return {
+    id: crypto.randomUUID(),
+    info: { name, location: "", notes: "", domain: "", dns: "", ntp: "" },
+    tables: emptyTables(),
+    createdAt: now,
+    updatedAt: now,
+    exportedAt: null,
+  };
+}
+
+/** A row's identity, case-insensitive (e.g. "core-l3|te1/0/1"). */
+export function rowKey(def: TableDef, row: Row): string {
+  return def.key.map((k) => normKey(row[k])).join("|");
+}
+
+export function normKey(v: unknown): string {
+  return String(v ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+export function blankRow(def: TableDef): Row {
+  return Object.fromEntries(def.columns.map((c) => [c.key, c.type === "bool" ? false : null]));
+}
+
