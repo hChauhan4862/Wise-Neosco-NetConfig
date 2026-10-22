@@ -295,3 +295,32 @@ export function blankRow(def: TableDef): Row {
   return Object.fromEntries(def.columns.map((c) => [c.key, c.type === "bool" ? false : null]));
 }
 
+/** Display text for a cell. Passwords are shown as typed (the user chose plain text). */
+export function cellText(col: Column, v: CellValue): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (col.type === "bool") return v ? "Yes" : "No";
+  return String(v);
+}
+
+export function sameValue(a: CellValue, b: CellValue): boolean {
+  const n = (v: CellValue) => (v === null || v === undefined || v === "" ? null : v);
+  const x = n(a);
+  const y = n(b);
+  if (typeof x === "string" && typeof y === "string") return x.trim() === y.trim();
+  return x === y;
+}
+
+/**
+ * The Cisco factory login, always available as the credential "default".
+ * It is never stored with the data; the Excel export lists it as a read-only
+ * first row (so drop-downs offer it) and the import skips it.
+ */
+export const DEFAULT_CREDENTIAL: Row = {
+  name: "default",
+  username: "cisco",
+  password: "cisco",
+  reset: false,
+  notes: "Built in (Cisco factory login). Always available; changes to this row are ignored.",
+};
+
+export const isDefaultCredentialName = (v: unknown) => normKey(v) === "default";
