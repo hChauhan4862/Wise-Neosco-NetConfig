@@ -66,3 +66,44 @@ describe("validation", () => {
   });
 });
 
+describe("diff", () => {
+  it("classifies rows and applies upsert or full sync", () => {
+    const cur = emptyTables();
+    cur.switches = [
+      { name: "A", model: "x" },
+      { name: "B", model: "y" },
+    ];
+    const inc: Partial<Tables> = { switches: [{ name: "a", model: "x2" }, { name: "C", model: "z" }] };
+    const d = diffTables(cur, inc);
+    const sw = d.find((x) => x.table === "switches")!;
+    expect(sw.counts).toEqual({ new: 1, changed: 1, deleted: 1, same: 0 });
+    expect(sw.rows.find((r) => r.status === "changed")!.changed).toEqual(["name", "model"]);
+    expect(d.find((x) => x.table === "vlans")!.inFile).toBe(false);
+    expect(totals(d)).toEqual({ new: 1, changed: 1, deleted: 1, same: 0 });
+    expect(applyDiff(cur, d, false).switches.map((r) => r.name)).toEqual(["a", "C", "B"]);
+    expect(applyDiff(cur, d, true).switches.map((r) => r.name)).toEqual(["a", "C"]);
+  });
+});
+
+describe("excel", () => {
+  it("round-trips a site", async () => {
+    const site = sampleSite();
+    const bytes = await exportWorkbook(site);
+    const parsed = await parseWorkbook(bytes);
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.info.name).toBe(site.info.name);
+    const d = diffTables(site.tables, parsed.tables);
+    expect(totals(d)).toMatchObject({ new: 0, changed: 0, deleted: 0 });
+  });
+  it("template has example rows and imports", async () => {
+    const bytes = await exportWorkbook(newSite("Blank"), { examples: true });
+    const parsed = await parseWorkbook(bytes);
+    expect(parsed.tables.switches?.[0]?.name).toBe("CORE-L3");
+    // The built-in default row is in the file but not imported.
+    expect(parsed.tables.credentials?.map((c) => c.name)).toEqual(["Plant admin"]);
+  });
+  it("rejects unrelated files", async () => {
+    await expect(parseWorkbook(new Uint8Array([1, 2, 3]))).rejects.toThrow(/not an Excel/);
+  });
+});
+
