@@ -104,3 +104,14 @@ export function upgradeTables(raw: Partial<Tables> & Record<string, Row[] | unde
   return normalizeCredentials(filled);
 }
 
+/** "ACCESS-1 te1/0/1" → peer, when ACCESS-1 is a known switch. */
+export function legacyPeer(text: unknown, switches: Map<string, string>): { switch: string; port: string | null } | null {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const t = text.trim();
+  const whole = switches.get(normKey(t));
+  if (whole) return { switch: whole, port: null };
+  const m = /^(\S+)\s+(.+)$/.exec(t);
+  const sw = m ? switches.get(normKey(m[1])) : undefined;
+  return sw ? { switch: sw, port: m![2].trim() } : null;
+}
+
