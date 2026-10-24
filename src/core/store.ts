@@ -33,3 +33,166 @@ export interface Snapshot {
   site: Site;
 }
 
+let lastSnapshotAt = 0;
+
+export class Store {
+  constructor(
+    readonly kv: KV,
+    private vault: Vault,
+  ) {}
+
+  static async hasData(kv: KV): Promise<boolean> {
+    return (await kv.get("vault")) !== null || (await kv.keys("")).length > 0;
+  }
+
+  static async meta(kv: KV): Promise<VaultMeta | null> {
+    const m = await kv.get("vault");
+    return m ? (JSON.parse(m) as VaultMeta) : null;
+  }
+
+  static async setup(kv: KV, password: string, iterations?: number): Promise<Store> {
+    if (await Store.meta(kv)) throw new Error("A password is already set. Unlock instead.");
+    await kv.clear();
+    const { vault, meta } = await Vault.create(password, iterations);
+    await kv.set("vault", JSON.stringify(meta));
+    const s = new Store(kv, vault);
+    await s.saveSettings(DEFAULT_SETTINGS);
+    return s;
+  }
+
+  static async unlock(kv: KV, password: string): Promise<Store> {
+    const meta = await Store.meta(kv);
+    if (!meta) throw new Error("No password is set yet.");
+    return new Store(kv, await Vault.unlock(meta, password));
+  }
+
+  /** Open with a kept session key; fails if it does not decrypt this data. */
+  static async fromKey(kv: KV, key: CryptoKey): Promise<Store> {
+    const s = new Store(kv, Vault.fromKey(key));
+    const settings = await kv.get("settings");
+    if (settings) await s.vault.decrypt(settings);
+    return s;
+  }
+
+  get cryptoKey(): CryptoKey {
+    return this.vault.cryptoKey;
+  }
+
+  static async changePassword(kv: KV, oldPassword: string, newPassword: string): Promise<void> {
+    const meta = await Store.meta(kv);
+    if (!meta) throw new Error("No password is set yet.");
+    await kv.set("vault", JSON.stringify(await Vault.rewrap(meta, oldPassword, newPassword)));
+  }
+
+  /** "Forgot password": erase everything. */
+  static async erase(kv: KV): Promise<void> {
+    await kv.clear();
+  }
+
+  // ----------------------------------------------------------- settings
+  async settings(): Promise<Settings> {
+    const s = await this.kv.get("settings");
+    const stored = s ? await this.vault.decrypt<Partial<Settings> & { historyDefaults?: number }>(s) : {};
+    // 10 was the earlier default: move it to the current default once (a chosen value stays).
+    if (stored.historyLimit === 10 && !stored.historyDefaults) stored.historyLimit = defaultHistoryLimit();
+    return { ...DEFAULT_SETTINGS, ...stored };
+  }
+
+  async saveSettings(s: Settings): Promise<void> {
+    await this.kv.set("settings", await this.vault.encrypt({ ...s, historyDefaults: 2 }));
+    await this.prune();
+  }
+
+  // -------------------------------------------------------------- sites
+  async sites(): Promise<Site[]> {
+    const keys = await this.kv.keys("site:");
+    const out: Site[] = [];
+    for (const k of keys) {
+      const v = await this.kv.get(k);
+      if (v) out.push(upgrade(await this.vault.decrypt<Site>(v)));
+    }
+    return out.sort((a, b) => a.info.name.localeCompare(b.info.name));
+  }
+
+  async site(id: string): Promise<Site | null> {
+    const v = await this.kv.get(`site:${id}`);
+    return v ? upgrade(await this.vault.decrypt<Site>(v)) : null;
+  }
+
+  /**
+   * Save a site. The version being replaced is kept as a snapshot first, so every
+   * action can be undone and exported later.
+   */
+  async saveSite(site: Site, reason: string, opts: { touch?: boolean } = {}): Promise<Site> {
+    const prev = await this.site(site.id);
+    // Nothing changed: no new version (History only lists real changes).
+    if (prev && JSON.stringify(prev.tables) === JSON.stringify(site.tables) && JSON.stringify(prev.info) === JSON.stringify(site.info)) return prev;
+    if (prev) await this.snapshot(prev, reason);
+    const next = { ...site, updatedAt: opts.touch === false ? site.updatedAt : Date.now() };
+    await this.kv.set(`site:${site.id}`, await this.vault.encrypt(next));
+    await this.prune(site.id);
+    return next;
+  }
+
+  /** Record an export without creating a snapshot. */
+  async markExported(site: Site): Promise<Site> {
+    const next = { ...site, exportedAt: Date.now() };
+    await this.kv.set(`site:${site.id}`, await this.vault.encrypt(next));
+    return next;
+  }
+
+  async deleteSite(id: string): Promise<void> {
+    await this.kv.del(`site:${id}`);
+    for (const k of await this.kv.keys(`hist:${id}:`)) await this.kv.del(k);
+  }
+
+  // ------------------------------------------------------------ history
+  private async snapshot(site: Site, reason: string): Promise<void> {
+    // Strictly increasing keys, so the order stays right within one millisecond.
+    const at = Math.max(Date.now(), lastSnapshotAt + 1);
+    lastSnapshotAt = at;
+    const key = `hist:${site.id}:${String(at).padStart(15, "0")}`;
+    await this.kv.set(key, await this.vault.encrypt({ at, reason, site }));
+  }
+
+  async history(siteId: string): Promise<Snapshot[]> {
+    const keys = (await this.kv.keys(`hist:${siteId}:`)).sort().reverse();
+    const out: Snapshot[] = [];
+    for (const key of keys) {
+      const v = await this.kv.get(key);
+      if (!v) continue;
+      const s = await this.vault.decrypt<Omit<Snapshot, "key">>(v);
+      out.push({ key, ...s, site: upgrade(s.site) });
+    }
+    return out;
+  }
+
+  /** Put a snapshot back (the current version is snapshotted first). */
+  async restore(snap: Snapshot): Promise<Site> {
+    const cur = await this.site(snap.site.id);
+    const restored = { ...snap.site, exportedAt: cur?.exportedAt ?? snap.site.exportedAt };
+    if (!cur) {
+      await this.kv.set(`site:${restored.id}`, await this.vault.encrypt({ ...restored, updatedAt: Date.now() }));
+      return restored;
+    }
+    return this.saveSite(restored, `Before restoring the version from ${new Date(snap.at).toLocaleString()}`);
+  }
+
+  private async prune(siteId?: string): Promise<void> {
+    const { historyLimit } = await this.settingsRaw();
+    const ids = siteId ? [siteId] : (await this.kv.keys("site:")).map((k) => k.slice(5));
+    for (const id of ids) {
+      const keys = (await this.kv.keys(`hist:${id}:`)).sort().reverse();
+      for (const k of keys.slice(Math.max(1, historyLimit))) await this.kv.del(k);
+    }
+  }
+
+  private async settingsRaw(): Promise<Settings> {
+    try {
+      return await this.settings();
+    } catch {
+      return DEFAULT_SETTINGS;
+    }
+  }
+}
+
