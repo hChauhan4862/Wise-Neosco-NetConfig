@@ -30,3 +30,77 @@ export function missingListEntries(t: Tables): ListAdditions {
   };
 }
 
+/** Add the missing list entries (models get their port layout when known). */
+export function fillLists(t: Tables): Tables {
+  const m = missingListEntries(t);
+  if (!m.locations.length && !m.networks.length && !m.models.length) return t;
+  const kindOf = (model: string) => {
+    if (t.switches.some((s) => normKey(s.model) === normKey(model))) return "Switch";
+    const e = t.endpoints.find((x) => normKey(x.model) === normKey(model));
+    return e?.type && e.type !== "Unmanaged Switch" ? String(e.type) : e?.type === "Unmanaged Switch" ? "Unmanaged Switch" : "Other";
+  };
+  return {
+    ...t,
+    locations: [...t.locations, ...m.locations.map((name) => ({ name, building: null, notes: null }))],
+    networks: [...t.networks, ...m.networks.map((name) => ({ name, description: null, notes: null }))],
+    models: [
+      ...t.models,
+      ...m.models.map((model) => {
+        const known = catalogModel(model);
+        const row: Row = known
+          ? { ...known, model }
+          : { model, kind: kindOf(model), vendor: null, ports: null, poeBudget: null, console: null, notes: null };
+        return row;
+      }),
+    ],
+  };
+}
+
+/**
+ * Data from earlier versions: ports had a free-text "Connected To" (now Peer
+ * Switch / Peer Port for switch links; devices are linked from Endpoints), and
+ * switches had a Console column (now per model) and a Credential column (no longer
+ * kept: the credential is chosen when connecting).
+ */
+export function upgradeTables(raw: Partial<Tables> & Record<string, Row[] | undefined>): Tables {
+  const t = {
+    locations: raw.locations,
+    networks: raw.networks,
+    models: raw.models,
+    vlans: raw.vlans ?? [],
+    switches: raw.switches ?? [],
+    ports: raw.ports ?? [],
+    endpoints: raw.endpoints ?? [],
+    credentials: raw.credentials ?? [],
+    policies: raw.policies ?? [],
+  };
+  const switches = new Map(t.switches.map((s) => [normKey(s.name), String(s.name)]));
+  const ports = t.ports.map((p) => {
+    if (!("connectedTo" in p)) return p;
+    const { connectedTo, ...rest } = p;
+    const peer = legacyPeer(connectedTo, switches);
+    return { ...rest, peerSwitch: rest.peerSwitch ?? peer?.switch ?? null, peerPort: rest.peerPort ?? peer?.port ?? null };
+  });
+  const sw = t.switches.map((s) => {
+    if (!("console" in s) && !("credential" in s)) return s;
+    const { console: _c, credential: _k, ...rest } = s;
+    void _c;
+    void _k;
+    return rest;
+  });
+  const out: Tables = {
+    locations: t.locations ?? [],
+    networks: t.networks ?? [],
+    models: t.models ?? [],
+    vlans: t.vlans,
+    switches: sw,
+    ports,
+    endpoints: t.endpoints.map((e) => ("model" in e ? e : { ...e, model: null })),
+    credentials: t.credentials,
+    policies: t.policies,
+  };
+  // The lists did not exist before: build them from the data once.
+  const filled = t.locations === undefined || t.networks === undefined || t.models === undefined ? fillLists(out) : out;
+  return normalizeCredentials(filled);
+}
+
