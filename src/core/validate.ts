@@ -326,3 +326,5 @@ export function validate(t: Tables): Issue[] {
   return out;
 }
 
+const TABLE_BY_ID = Object.fromEntries(TABLES.map((t) => [t.id, t])) as Record<TableId, (typeof TABLES)[number]>;
+
