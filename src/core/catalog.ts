@@ -56,3 +56,52 @@ export function splitPort(port: string): { prefix: string; index: number } | nul
   return { prefix, index: Number(m[3]) };
 }
 
+export function groupOf(layout: PortGroup[], port: string): PortGroup | null {
+  const s = splitPort(port);
+  if (!s) return null;
+  return layout.find((g) => g.prefix === s.prefix && s.index >= g.first && s.index <= g.last) ?? null;
+}
+
+export function describeLayout(layout: PortGroup[]): string {
+  return layout.map((g) => `${g.prefix}${g.first}-${g.last}${g.sfp ? " (SFP)" : ""}`).join(", ");
+}
+
+// ------------------------------------------------------------------ catalog
+
+const c1300 = (model: string, ports: string, poe: number | null): Row => ({
+  model,
+  kind: "Switch",
+  vendor: "Cisco",
+  ports,
+  poeBudget: poe,
+  console: "USB-C",
+  notes: "Catalyst 1300",
+});
+
+export const CATALOG: Row[] = [
+  { model: "C9300X-24Y", kind: "Switch", vendor: "Cisco", ports: "twe1/0/1-24 sfp", poeBudget: null, console: "RJ45", notes: "Catalyst 9300X, 24× 25G SFP28. Add network-module ports (e.g. te1/1/1-8 sfp) if fitted." },
+  { model: "C9300X-48HX", kind: "Switch", vendor: "Cisco", ports: "te1/0/1-48 poe", poeBudget: null, console: "RJ45", notes: "Catalyst 9300X, 48× mGig UPoE+. Add network-module ports if fitted." },
+  c1300("C1300-24XTS", "te1/0/1-12; te1/0/13-24 sfp", null),
+  c1300("C1300-24XT", "te1/0/1-20; te1/0/21-24 sfp", null),
+  c1300("C1300-24XS", "te1/0/1-24 sfp", null),
+  c1300("C1300-12XS", "te1/0/1-12 sfp", null),
+  c1300("C1300-48FP-4X", "gi1/0/1-48 poe; te1/0/1-4 sfp", 740),
+  c1300("C1300-48P-4X", "gi1/0/1-48 poe; te1/0/1-4 sfp", 375),
+  c1300("C1300-48T-4X", "gi1/0/1-48; te1/0/1-4 sfp", null),
+  c1300("C1300-24FP-4X", "gi1/0/1-24 poe; te1/0/1-4 sfp", 370),
+  c1300("C1300-24P-4X", "gi1/0/1-24 poe; te1/0/1-4 sfp", 195),
+  c1300("C1300-24T-4X", "gi1/0/1-24; te1/0/1-4 sfp", null),
+  c1300("C1300-48FP-4G", "gi1/0/1-48 poe; gi1/0/49-52 sfp", 740),
+  c1300("C1300-48P-4G", "gi1/0/1-48 poe; gi1/0/49-52 sfp", 375),
+  c1300("C1300-48T-4G", "gi1/0/1-48; gi1/0/49-52 sfp", null),
+  c1300("C1300-24FP-4G", "gi1/0/1-24 poe; gi1/0/25-28 sfp", 370),
+  c1300("C1300-24P-4G", "gi1/0/1-24 poe; gi1/0/25-28 sfp", 195),
+  c1300("C1300-24T-4G", "gi1/0/1-24; gi1/0/25-28 sfp", null),
+  c1300("C1300-16FP-2G", "gi1/0/1-16 poe; gi1/0/17-18 sfp", 240),
+  c1300("C1300-16P-2G", "gi1/0/1-16 poe; gi1/0/17-18 sfp", 120),
+  c1300("C1300-16T-2G", "gi1/0/1-16; gi1/0/17-18 sfp", null),
+  c1300("C1300-8FP-2G", "gi1/0/1-8 poe; gi1/0/9-10 sfp", 120),
+  c1300("C1300-8P-2G", "gi1/0/1-8 poe; gi1/0/9-10 sfp", 67),
+  c1300("C1300-8T-2G", "gi1/0/1-8; gi1/0/9-10 sfp", null),
+];
+
