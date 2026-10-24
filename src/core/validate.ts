@@ -328,3 +328,6 @@ export function validate(t: Tables): Issue[] {
 
 const TABLE_BY_ID = Object.fromEntries(TABLES.map((t) => [t.id, t])) as Record<TableId, (typeof TABLES)[number]>;
 
+function label(table: TableId, key: string): string {
+  return TABLE_BY_ID[table].columns.find((c) => c.key === key)?.header ?? key;
+}
