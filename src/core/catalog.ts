@@ -32,3 +32,27 @@ export function parseLayout(spec: unknown): PortGroup[] | string {
   return out;
 }
 
+/** Short interface prefix: GigabitEthernet1/0/5 → gi, TenGigabitEthernet → te, TwentyFiveGigE → twe. */
+export function splitPort(port: string): { prefix: string; index: number } | null {
+  const m = /^([a-z-]+?)\s*((?:\d+\/)*)(\d+)$/i.exec(port.trim());
+  if (!m) return null;
+  const p = m[1].toLowerCase();
+  const prefix =
+    p.startsWith("twentyfive") || p === "twe" || p === "tw"
+      ? "twe"
+      : p.startsWith("ten") || p === "te"
+        ? "te"
+        : p.startsWith("gig") || p === "gi" || p === "g"
+          ? "gi"
+          : p.startsWith("fast") || p === "fa"
+            ? "fa"
+            : p.startsWith("forty") || p === "fo"
+              ? "fo"
+              : p.startsWith("hundred") || p === "hu"
+                ? "hu"
+                : p.startsWith("port-channel") || p === "po"
+                  ? "po"
+                  : p;
+  return { prefix, index: Number(m[3]) };
+}
+
