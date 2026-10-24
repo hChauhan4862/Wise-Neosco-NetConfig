@@ -107,3 +107,39 @@ describe("excel", () => {
   });
 });
 
+describe("store", () => {
+  it("encrypts, keeps the last N snapshots, re-wraps the key, erases", async () => {
+    const kv = idbKV(new IDBFactory());
+    const store = await Store.setup(kv, "master-pass-1", 1000);
+    const s = await store.settings();
+    await store.saveSettings({ ...s, historyLimit: 3 });
+    let site = sampleSite();
+    site = await store.saveSite(site, "create");
+    for (let i = 0; i < 5; i++) site = await store.saveSite({ ...site, info: { ...site.info, notes: `v${i}` } }, `edit ${i}`);
+    const hist = await store.history(site.id);
+    expect(hist.length).toBe(3);
+    expect(hist[0].reason).toBe("edit 4");
+    expect(hist[0].site.info.notes).toBe("v3");
+    // Saving the same data again adds no version.
+    await store.saveSite({ ...site }, "no change");
+    expect((await store.history(site.id))[0].reason).toBe("edit 4");
+    // Size by kind of key.
+    const u = await kv.usage();
+    expect(u.groups.site.count).toBe(1);
+    expect(u.groups.hist.count).toBe(3);
+    expect(u.groups.hist.bytes).toBeGreaterThan(100);
+    // Nothing readable in storage.
+    const raw = await kv.get(`site:${site.id}`);
+    expect(raw).not.toContain("CORE");
+    await expect(Store.unlock(kv, "wrong-password")).rejects.toBeInstanceOf(WrongPassword);
+    await Store.changePassword(kv, "master-pass-1", "master-pass-2");
+    await expect(Store.unlock(kv, "master-pass-1")).rejects.toBeInstanceOf(WrongPassword);
+    const again = await Store.unlock(kv, "master-pass-2");
+    expect((await again.site(site.id))?.info.notes).toBe("v4");
+    const restored = await again.restore(hist[2]);
+    expect(restored.info.notes).toBe("v1");
+    await Store.erase(kv);
+    expect(await Store.meta(kv)).toBeNull();
+  });
+});
+
