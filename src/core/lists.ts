@@ -150,3 +150,26 @@ export function cascadeRename(t: Tables, table: keyof Tables, before: Row, after
   return out;
 }
 
+/** How many rows refer to this row (shown before deleting). */
+export function referencesTo(t: Tables, table: keyof Tables, row: Row): number {
+  const n = (rows: Row[], key: string, v: unknown) => rows.filter((r) => normKey(r[key]) === normKey(v) && normKey(v) !== "").length;
+  switch (table) {
+    case "switches":
+      return n(t.ports, "switch", row.name) + n(t.ports, "peerSwitch", row.name) + n(t.endpoints, "switch", row.name);
+    case "locations":
+      return n(t.switches, "location", row.name) + n(t.endpoints, "location", row.name);
+    case "networks":
+      return n(t.vlans, "network", row.name);
+    case "models":
+      return n(t.switches, "model", row.model) + n(t.endpoints, "model", row.model);
+    case "vlans":
+      return (
+        t.switches.filter((s) => Number(s.mgmtVlan) === Number(row.vlan)).length +
+        t.endpoints.filter((e) => Number(e.vlan) === Number(row.vlan)).length +
+        t.ports.filter((p) => Number(p.accessVlan) === Number(row.vlan)).length
+      );
+    default:
+      return 0;
+  }
+}
+
