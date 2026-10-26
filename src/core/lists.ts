@@ -115,3 +115,38 @@ export function legacyPeer(text: unknown, switches: Map<string, string>): { swit
   return sw ? { switch: sw, port: m![2].trim() } : null;
 }
 
+/**
+ * Renaming a referenced row updates every reference, so a rename in the app
+ * never leaves broken links (in Excel a rename is delete + add).
+ */
+export function cascadeRename(t: Tables, table: keyof Tables, before: Row, after: Row): Tables {
+  const ren = (rows: Row[], key: string, from: CellValue, to: CellValue): Row[] =>
+    rows.map((r) => (normKey(r[key]) === normKey(from) && normKey(from) !== "" ? { ...r, [key]: to } : r));
+  const changed = (key: string) => normKey(before[key]) !== normKey(after[key]) || before[key] !== after[key];
+  let out = t;
+  if (table === "switches" && changed("name")) {
+    const [a, b] = [before.name, after.name];
+    out = {
+      ...out,
+      ports: ren(ren(out.ports, "switch", a, b), "peerSwitch", a, b),
+      endpoints: ren(out.endpoints, "switch", a, b),
+      vlans: ren(out.vlans, "gatewayDevice", a, b),
+    };
+  }
+  if (table === "endpoints" && changed("name")) out = { ...out, vlans: ren(out.vlans, "gatewayDevice", before.name, after.name) };
+  if (table === "locations" && changed("name"))
+    out = { ...out, switches: ren(out.switches, "location", before.name, after.name), endpoints: ren(out.endpoints, "location", before.name, after.name) };
+  if (table === "networks" && changed("name")) out = { ...out, vlans: ren(out.vlans, "network", before.name, after.name) };
+  if (table === "models" && changed("model"))
+    out = { ...out, switches: ren(out.switches, "model", before.model, after.model), endpoints: ren(out.endpoints, "model", before.model, after.model) };
+  if (table === "ports" && changed("port") && normKey(before.switch) === normKey(after.switch)) {
+    const match = (r: Row, swKey: string, portKey: string) => normKey(r[swKey]) === normKey(before.switch) && normKey(r[portKey]) === normKey(before.port);
+    out = {
+      ...out,
+      ports: out.ports.map((r) => (match(r, "peerSwitch", "peerPort") ? { ...r, peerPort: after.port } : r)),
+      endpoints: out.endpoints.map((r) => (match(r, "switch", "port") ? { ...r, port: after.port } : r)),
+    };
+  }
+  return out;
+}
+
