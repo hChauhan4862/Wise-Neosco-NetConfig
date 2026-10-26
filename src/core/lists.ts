@@ -173,3 +173,14 @@ export function referencesTo(t: Tables, table: keyof Tables, row: Row): number {
   }
 }
 
+/**
+ * Credentials: the built-in "default" (cisco/cisco) is never stored. Rows that are
+ * just the factory login (any name, user cisco, password cisco, not the reset
+ * credential) are folded into it.
+ */
+export function normalizeCredentials(t: Tables): Tables {
+  const factory = (c: Row) => isDefaultCredentialName(c.name) || (normKey(c.username) === "cisco" && c.password === "cisco" && c.reset !== true);
+  const drop = t.credentials.filter(factory);
+  if (!drop.length) return t;
+  return { ...t, credentials: t.credentials.filter((c) => !factory(c)) };
+}
