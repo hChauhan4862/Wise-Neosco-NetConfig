@@ -89,3 +89,15 @@ export function buildTree(t: Tables): LocationNode[] {
   return [...locs.values()].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
+// ------------------------------------------------------------------ graph
+
+export interface GraphLink {
+  a: string;
+  aPort: string;
+  b: string;
+  bPort: string | null;
+  /** Free text from the port row (media, SFP…). */
+  notes: string;
+  trunk: boolean;
+}
+
