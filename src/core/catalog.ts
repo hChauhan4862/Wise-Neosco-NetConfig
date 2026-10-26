@@ -105,3 +105,9 @@ export const CATALOG: Row[] = [
   c1300("C1300-8T-2G", "gi1/0/1-8; gi1/0/9-10 sfp", null),
 ];
 
+/** Known model, ignoring licence suffixes (C9300X-24Y-E → C9300X-24Y). */
+export function catalogModel(model: unknown): Row | null {
+  const k = normKey(model);
+  if (!k) return null;
+  return CATALOG.find((m) => normKey(m.model) === k) ?? CATALOG.find((m) => k.startsWith(normKey(m.model) + "-")) ?? null;
+}
