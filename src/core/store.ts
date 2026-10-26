@@ -196,3 +196,7 @@ export class Store {
   }
 }
 
+/** Bring data saved by earlier versions up to date (new lists, peer links). */
+function upgrade(s: Site): Site {
+  return { ...s, tables: upgradeTables(s.tables as unknown as Record<string, Row[]>) };
+}
