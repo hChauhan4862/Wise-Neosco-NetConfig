@@ -101,3 +101,36 @@ export interface GraphLink {
   trunk: boolean;
 }
 
+/** Switch-to-switch links, each cable once. */
+export function switchLinks(t: Tables): GraphLink[] {
+  const names = switchNameMap(t);
+  const seen = new Set<string>();
+  const out: GraphLink[] = [];
+  for (const p of t.ports) {
+    const a = names.get(normKey(p.switch));
+    const peer = peerOf(p, names);
+    if (!a || !peer || normKey(peer.switch) === normKey(a)) continue;
+    // A cable listed on both switches (A port → B port and B port → A port) counts once.
+    const ends = [`${normKey(a)}|${normKey(p.port)}`, `${normKey(peer.switch)}|${normKey(peer.port ?? "?")}`].sort();
+    const key = ends.join("~");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      a,
+      aPort: String(p.port),
+      b: peer.switch,
+      bPort: peer.port,
+      notes: String(p.notes ?? ""),
+      trunk: p.mode === "trunk",
+    });
+  }
+  return out;
+}
+
+/** Endpoint counts per type for a switch. */
+export function endpointSummary(s: SwitchNode): { type: string; count: number }[] {
+  const c = new Map<string, number>();
+  const all = [...s.ports.flatMap((p) => p.endpoints), ...s.otherEndpoints];
+  for (const e of all) c.set(String(e.type ?? "Other"), (c.get(String(e.type ?? "Other")) ?? 0) + 1);
+  return [...c.entries()].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count);
+}
