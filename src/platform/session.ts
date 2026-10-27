@@ -42,3 +42,42 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
   });
 }
 
+export function sessionLength(autoLockMinutes: number): number {
+  return autoLockMinutes > 0 ? autoLockMinutes * 60_000 : MAX_SESSION_MS;
+}
+
+export async function saveSession(key: CryptoKey, vault: number, autoLockMinutes: number): Promise<void> {
+  cleared = false;
+  flag.clear();
+  try {
+    await run("readwrite", (s) => s.put({ key, vault, expires: Date.now() + sessionLength(autoLockMinutes) } satisfies SessionRecord, ID));
+  } catch {
+    /* private window or storage blocked: the password is asked on reload */
+  }
+}
+
+/** Push the expiry forward (called on user activity). */
+export async function touchSession(autoLockMinutes: number): Promise<void> {
+  if (cleared) return;
+  try {
+    // Read and write in one transaction, so a lock (delete) cannot be undone by it.
+    const d = await db();
+    await new Promise<void>((resolve, reject) => {
+      const t = d.transaction(STORE, "readwrite");
+      const st = t.objectStore(STORE);
+      const req = st.get(ID);
+      req.onsuccess = () => {
+        const r = req.result as SessionRecord | undefined;
+        if (r && r.expires > Date.now() && !cleared) st.put({ ...r, expires: Date.now() + sessionLength(autoLockMinutes) }, ID);
+      };
+      t.oncomplete = () => {
+        d.close();
+        resolve();
+      };
+      t.onerror = () => reject(t.error);
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
