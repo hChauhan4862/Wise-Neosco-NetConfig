@@ -76,3 +76,18 @@ export function idbKV(factory: IDBFactory = indexedDB): KV {
   };
 }
 
+export function nativeKV(): KV {
+  return {
+    get: (key) => invoke<string | null>("kv_get", { key }),
+    set: (key, value) => invoke("kv_set", { key, value }),
+    del: (key) => invoke("kv_del", { key }),
+    keys: (prefix) => invoke<string[]>("kv_keys", { prefix }),
+    clear: () => invoke("kv_clear"),
+    where: () => invoke<string>("kv_path"),
+    usage: async () => {
+      const r = await invoke<{ groups: [string, number, number][]; file_bytes: number }>("kv_usage");
+      return { groups: Object.fromEntries(r.groups.map(([k, count, bytes]) => [k, { count, bytes }])), fileBytes: r.file_bytes };
+    },
+  };
+}
+
