@@ -91,3 +91,16 @@ export function nativeKV(): KV {
   };
 }
 
+export function defaultKV(): KV {
+  return isNative() ? nativeKV() : idbKV();
+}
+
+/** Ask the browser not to evict our data under storage pressure. */
+export async function requestPersistence(): Promise<boolean | null> {
+  if (isNative() || !navigator.storage?.persist) return null;
+  try {
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    return null;
+  }
+}
