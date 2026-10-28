@@ -124,3 +124,12 @@ const flag = {
   },
 };
 
+export async function clearSession(): Promise<void> {
+  cleared = true;
+  flag.set();
+  try {
+    await run("readwrite", (s) => s.delete(ID));
+  } catch {
+    /* ignore */
+  }
+}
