@@ -1,0 +1,134 @@
+/*
+ * Cisco Tool – styles.
+ *
+ * Colours: T3 Code's "Ocean" theme, copied role by role from its source (light, plus its dark
+ * variant). Type: T3 Code's font stack and sizes (14px base = text-sm, 12px = text-xs).
+ * The theme has no "success" colour: the greens below are derived in the same lightness steps.
+ */
+:root {
+  color-scheme: light;
+  --canvas: oklch(0.974199 0.002856 241.597);
+  --surface: oklch(0.974199 0.002856 241.597);
+  --raised: oklch(0.951058 0.002962 258.339);
+  --overlay: oklch(0.934442 0.003181 269.1);
+  --text: oklch(0.222003 0.03479 328.979);
+  --muted: oklch(0.541555 0.017468 323.531);
+  --placeholder: oklch(0.530733 0.01795 323.79);
+  --line: oklch(0.867646 0.013482 252.362);
+  --input: oklch(0.832939 0.017389 252.598);
+  --focus: oklch(0.536684 0.120219 247.01);
+  --accent: oklch(0.536684 0.120219 247.01);
+  --accent-text: oklch(0.990339 0.008411 325.64);
+  --accent-surface: oklch(0.91295 0.018827 241.836);
+  --accent-surface-text: oklch(0.222003 0.03479 328.979);
+  --secondary: oklch(0.939254 0.01193 241.729);
+  --muted-bg: oklch(0.948004 0.009649 241.695);
+  --toolbar: oklch(0.974199 0.002856 241.597);
+  --toolbar-border: oklch(0.91295 0.018827 241.836);
+  --control: oklch(0.939254 0.01193 241.729);
+  --control-hover: oklch(0.91295 0.018827 241.836);
+  --row-hover: oklch(0.890798 0.024681 241.933);
+  --row-active: oklch(0.858363 0.033325 242.089);
+  --row-selected: oklch(0.842113 0.037689 242.174);
+  --code-bg: oklch(0.957684 0.002906 253.68);
+  --error: oklch(0.637823 0.237287 25.436);
+  --error-text: oklch(0.509494 0.208583 28.513);
+  --error-surface: oklch(0.938747 0.016377 7.186);
+  --warning: oklch(0.772406 0.172798 65.367);
+  --warning-text: oklch(0.546927 0.155556 45.359);
+  --warning-surface: oklch(0.954846 0.016009 81.731);
+  --update-surface: oklch(0.904165 0.021144 241.874);
+  --success-text: oklch(0.5 0.11 160);
+  --success-surface: oklch(0.948 0.03 165);
+  --scrollbar: oklch(0.826271 0.006191 305.456);
+  --scrollbar-hover: oklch(0.756866 0.008685 313.721);
+  --shadow: 0 1px 2px oklch(0.222003 0.03479 328.979 / 0.06), 0 2px 6px oklch(0.222003 0.03479 328.979 / 0.06);
+  --shadow-pop: 0 8px 28px oklch(0.222003 0.03479 328.979 / 0.16);
+  --backdrop: oklch(0.222003 0.03479 328.979 / 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --canvas: oklch(0.242641 0.024125 250.573);
+    --surface: oklch(0.242641 0.024125 250.573);
+    --raised: oklch(0.348439 0.019942 253.696);
+    --overlay: oklch(0.398517 0.018232 255.72);
+    --text: oklch(0.990339 0.008411 325.64);
+    --muted: oklch(0.652227 0.01149 273.31);
+    --placeholder: oklch(0.721641 0.010192 281.271);
+    --line: oklch(0.438653 0.039496 245.44);
+    --input: oklch(0.500905 0.043574 244.781);
+    --focus: oklch(0.758933 0.105833 241.548);
+    --accent: oklch(0.758933 0.105833 241.548);
+    --accent-text: oklch(0.222003 0.03479 328.979);
+    --accent-surface: oklch(0.413315 0.051874 243.855);
+    --accent-surface-text: oklch(0.990339 0.008411 325.64);
+    --secondary: oklch(0.358725 0.043145 244.911);
+    --muted-bg: oklch(0.319287 0.036766 246.065);
+    --toolbar: oklch(0.242641 0.024125 250.573);
+    --toolbar-border: oklch(0.439946 0.0561 243.479);
+    --control: oklch(0.358725 0.043145 244.911);
+    --control-hover: oklch(0.413315 0.051874 243.855);
+    --row-hover: oklch(0.353381 0.042285 245.043);
+    --row-active: oklch(0.393878 0.048778 244.179);
+    --row-selected: oklch(0.413744 0.051943 243.848);
+    --code-bg: oklch(0.29661 0.021883 251.968);
+    --error: oklch(0.655108 0.221148 23.473);
+    --error-text: oklch(0.702184 0.189226 22.228);
+    --error-surface: oklch(0.298933 0.036443 350.094);
+    --warning: oklch(0.772406 0.172798 65.367);
+    --warning-text: oklch(0.829017 0.171221 81.038);
+    --warning-surface: oklch(0.329449 0.028712 84.495);
+    --update-surface: oklch(0.424017 0.053575 243.695);
+    --success-text: oklch(0.82 0.12 160);
+    --success-surface: oklch(0.32 0.045 165);
+    --scrollbar: oklch(0.58613 0.012959 267.22);
+    --scrollbar-hover: oklch(0.681569 0.010909 276.465);
+    --shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+    --shadow-pop: 0 10px 30px oklch(0 0 0 / 0.45);
+    --backdrop: oklch(0 0 0 / 0.5);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: oklch(0.242641 0.024125 250.573);
+  --surface: oklch(0.242641 0.024125 250.573);
+  --raised: oklch(0.348439 0.019942 253.696);
+  --overlay: oklch(0.398517 0.018232 255.72);
+  --text: oklch(0.990339 0.008411 325.64);
+  --muted: oklch(0.652227 0.01149 273.31);
+  --placeholder: oklch(0.721641 0.010192 281.271);
+  --line: oklch(0.438653 0.039496 245.44);
+  --input: oklch(0.500905 0.043574 244.781);
+  --focus: oklch(0.758933 0.105833 241.548);
+  --accent: oklch(0.758933 0.105833 241.548);
+  --accent-text: oklch(0.222003 0.03479 328.979);
+  --accent-surface: oklch(0.413315 0.051874 243.855);
+  --accent-surface-text: oklch(0.990339 0.008411 325.64);
+  --secondary: oklch(0.358725 0.043145 244.911);
+  --muted-bg: oklch(0.319287 0.036766 246.065);
+  --toolbar: oklch(0.242641 0.024125 250.573);
+  --toolbar-border: oklch(0.439946 0.0561 243.479);
+  --control: oklch(0.358725 0.043145 244.911);
+  --control-hover: oklch(0.413315 0.051874 243.855);
+  --row-hover: oklch(0.353381 0.042285 245.043);
+  --row-active: oklch(0.393878 0.048778 244.179);
+  --row-selected: oklch(0.413744 0.051943 243.848);
+  --code-bg: oklch(0.29661 0.021883 251.968);
+  --error: oklch(0.655108 0.221148 23.473);
+  --error-text: oklch(0.702184 0.189226 22.228);
+  --error-surface: oklch(0.298933 0.036443 350.094);
+  --warning: oklch(0.772406 0.172798 65.367);
+  --warning-text: oklch(0.829017 0.171221 81.038);
+  --warning-surface: oklch(0.329449 0.028712 84.495);
+  --update-surface: oklch(0.424017 0.053575 243.695);
+  --success-text: oklch(0.82 0.12 160);
+  --success-surface: oklch(0.32 0.045 165);
+  --scrollbar: oklch(0.58613 0.012959 267.22);
+  --scrollbar-hover: oklch(0.681569 0.010909 276.465);
+  --shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+  --shadow-pop: 0 10px 30px oklch(0 0 0 / 0.45);
+  --backdrop: oklch(0 0 0 / 0.5);
+}
+
