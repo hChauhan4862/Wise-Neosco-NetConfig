@@ -81,3 +81,46 @@ export async function touchSession(autoLockMinutes: number): Promise<void> {
   }
 }
 
+export async function loadSession(vault: number): Promise<CryptoKey | null> {
+  try {
+    const r = await run<SessionRecord | undefined>("readonly", (s) => s.get(ID));
+    if (!r) return null;
+    if (flag.isSet() || r.expires <= Date.now() || r.vault !== vault || !(r.key instanceof CryptoKey)) {
+      await clearSession();
+      return null;
+    }
+    return r.key;
+  } catch {
+    return null;
+  }
+}
+
+/** Set by a lock until the next unlock: no activity may extend the session meanwhile. */
+let cleared = false;
+
+/** Written synchronously, so it survives even a reload right after locking. */
+const LOCK_FLAG = "cisco-tool-locked";
+const flag = {
+  set: () => {
+    try {
+      localStorage.setItem(LOCK_FLAG, "1");
+    } catch {
+      /* ignore */
+    }
+  },
+  clear: () => {
+    try {
+      localStorage.removeItem(LOCK_FLAG);
+    } catch {
+      /* ignore */
+    }
+  },
+  isSet: () => {
+    try {
+      return localStorage.getItem(LOCK_FLAG) === "1";
+    } catch {
+      return false;
+    }
+  },
+};
+
