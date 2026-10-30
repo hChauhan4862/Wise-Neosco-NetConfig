@@ -35,3 +35,67 @@ function close(v: string | boolean | null) {
   r?.resolve(v);
 }
 
+export async function confirmDialog(message: string, opts: { title?: string; okText?: string; danger?: boolean } = {}): Promise<boolean> {
+  return (await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "OK", danger: !!opts.danger, input: null })) === true;
+}
+
+/** Ask the user to type `expect` exactly (e.g. ERASE or a site name). */
+export async function typeToConfirm(message: string, expect: string, opts: { title?: string; okText?: string } = {}): Promise<boolean> {
+  const v = await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "Delete", danger: true, input: { expect, placeholder: expect } });
+  return v === expect;
+}
+
+export function DialogHost() {
+  const r = useSyncExternalStore(
+    (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    () => current,
+  );
+  const [text, setText] = useState("");
+  const ok = useRef<HTMLButtonElement>(null);
+  const inp = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setText("");
+    setTimeout(() => (r?.input ? inp.current?.focus() : ok.current?.focus()), 0);
+  }, [r?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!r) return null;
+  const blocked = !!r.input?.expect && text !== r.input.expect;
+  const done = () => close(r.input ? text : true);
+  return (
+    <div className="modal-back dialog-back" onMouseDown={(e) => e.target === e.currentTarget && close(r.input ? null : false)}>
+      <form
+        className="modal card dialog"
+        role="alertdialog"
+        aria-labelledby="dlg-title"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!blocked) done();
+        }}
+        onKeyDown={(e) => e.key === "Escape" && close(r.input ? null : false)}
+      >
+        <h3 id="dlg-title">{r.title}</h3>
+        <p className="dialog-msg">{r.message}</p>
+        {r.input && (
+          <label>
+            {r.input.expect && (
+              <span>
+                Type <b>{r.input.expect}</b> to confirm
+              </span>
+            )}
+            <input ref={inp} value={text} onChange={(e) => setText(e.target.value)} placeholder={r.input.placeholder} autoComplete="off" />
+          </label>
+        )}
+        <div className="actions">
+          <button type="button" onClick={() => close(r.input ? null : false)}>
+            Cancel
+          </button>
+          <button ref={ok} className={r.danger ? "danger" : "primary"} disabled={blocked}>
+            {r.okText}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
