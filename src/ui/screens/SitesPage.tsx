@@ -149,3 +149,37 @@ export function SitesPage() {
   );
 }
 
+function InfoEditor({ site, onSave, onClose }: { site: Site; onSave: (i: SiteInfo) => void; onClose: () => void }) {
+  const [info, setInfo] = useState(site.info);
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        className="modal card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (info.name.trim()) onSave({ ...info, name: info.name.trim() });
+        }}
+      >
+        <h3>Site details</h3>
+        {SITE_FIELDS.map((f) => (
+          <label key={f.key}>
+            <span>{f.label}</span>
+            {f.key === "notes" ? (
+              <textarea value={info[f.key]} onChange={(e) => setInfo({ ...info, [f.key]: e.target.value })} rows={3} />
+            ) : (
+              <input value={info[f.key]} onChange={(e) => setInfo({ ...info, [f.key]: e.target.value })} />
+            )}
+          </label>
+        ))}
+        <div className="actions">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={!info.name.trim()}>
+            Save
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
