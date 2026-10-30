@@ -39,3 +39,138 @@ function Section({ title, children, danger = false }: { title: string; children:
   );
 }
 
+export function SettingsPage() {
+  const app = useApp();
+  const [where, setWhere] = useState("");
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
+  const [appearance, setAppearance] = useAppearance();
+  const caps = capabilities();
+  const here = isNative() ? "on this computer" : "in this browser";
+
+  useEffect(() => {
+    void app.store.kv.where().then(setWhere);
+    if (!isNative()) void navigator.storage?.persisted?.().then(setPersisted);
+    if (!isNative()) void navigator.storage?.estimate?.().then(setEstimate);
+    void app.store.kv.usage().then(setUsage).catch(() => setUsage(null));
+  }, [app.store, app.site?.updatedAt]);
+
+  const num = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(v) || min)));
+
+  return (
+    <div className="page settings">
+      <Section title="Appearance">
+        <Row label="Theme" help="Ocean colours, light or dark. System follows your computer's setting.">
+          <div className="seg" role="radiogroup" aria-label="Theme">
+            {(["system", "light", "dark"] as Appearance[]).map((a) => (
+              <button key={a} role="radio" aria-checked={appearance === a} className={appearance === a ? "active" : ""} onClick={() => setAppearance(a)}>
+                {a === "system" ? "System" : a === "light" ? "Light" : "Dark"}
+              </button>
+            ))}
+          </div>
+        </Row>
+      </Section>
+
+      {isNative() && <UpdatesSection />}
+
+      <Section title="Security">
+        <Row label="Password" help="Unlocks the app. Only the data key is re-encrypted when you change it; there is no way to recover a forgotten password.">
+          {changing ? <ChangePassword onDone={() => setChanging(false)} /> : <button onClick={() => setChanging(true)}>Change password…</button>}
+        </Row>
+        <Row label="Lock when idle" help="The app locks after this many minutes without use. A reload within this time does not ask for the password. 0 = never.">
+          <div className="with-unit">
+            <input
+              type="number"
+              min={0}
+              max={240}
+              value={app.settings.autoLockMinutes}
+              onChange={(e) => void app.setSettings({ ...app.settings, autoLockMinutes: num(e.target.value, 0, 240) })}
+            />
+            <span className="muted">minutes</span>
+          </div>
+        </Row>
+        <Row label="Lock now" help="A connected console stays connected in the background.">
+          <button onClick={app.lock}>Lock</button>
+        </Row>
+      </Section>
+
+      <Section title="History & data">
+        <Row
+          label="Versions kept per site"
+          help={`A version is saved before every change (History page); older ones are removed. Default ${defaultHistoryLimit()} ${isNative() ? "in the desktop app" : "in the browser"}.`}
+        >
+          <div className="with-unit">
+            <input
+              className="wide-num"
+              type="number"
+              min={1}
+              max={MAX_HISTORY}
+              value={app.settings.historyLimit}
+              onChange={(e) => void app.setSettings({ ...app.settings, historyLimit: num(e.target.value, 1, MAX_HISTORY) })}
+            />
+            <span className="muted">versions</span>
+          </div>
+        </Row>
+        <Row
+          label="Storage"
+          help={
+            isNative()
+              ? "An SQLite file on this computer."
+              : persisted
+                ? "The browser keeps this data permanently, unless you clear the site's data."
+                : "The browser may remove this data when the disk is low or site data is cleared: export Excel regularly."
+          }
+        >
+          <span className="set-value">{where}</span>
+        </Row>
+        <Row label="Data size" help="Everything this app has stored, encrypted. Versions are the History of all sites; fewer versions kept = less space.">
+          {usage ? <UsageTable u={usage} estimate={estimate} /> : <span className="set-value">…</span>}
+        </Row>
+        <Row label="Encryption" help="Every record is encrypted; the key is wrapped with your password.">
+          <span className="set-value">AES-256-GCM · PBKDF2-SHA256, 600 000 rounds</span>
+        </Row>
+      </Section>
+
+      <Section title="Connections">
+        <Row label="USB / serial console" help={caps.serial ? "Switch console over USB, USB-C or a USB-serial cable." : "Use Chrome or Edge on a computer, or the desktop app."}>
+          <span className={`cap ${caps.serial ? "yes" : "no"}`}>{caps.serial ? "Available" : "Browser unsupported"}</span>
+        </Row>
+        <Row label="SSH" help={caps.ssh ? "To the switch management IP." : "Browsers cannot open direct network connections: use the desktop app."}>
+          <span className={`cap ${caps.ssh ? "yes" : "no"}`}>{caps.ssh ? "Available" : "Browser unsupported"}</span>
+        </Row>
+        <Row label="Telnet" help={caps.telnet ? "Unencrypted; only where SSH is not set up yet." : "Desktop app only."}>
+          <span className={`cap ${caps.telnet ? "yes" : "no"}`}>{caps.telnet ? "Available" : "Browser unsupported"}</span>
+        </Row>
+        {isNative() && <HostKeys />}
+      </Section>
+
+      <Section title="Keyboard shortcuts">
+        <div className="set-row" style={{ display: "block" }}>
+          <ShortcutList />
+        </div>
+      </Section>
+
+      <Section title="Danger zone" danger>
+        <Row label="Erase everything" help={`Deletes all sites, credentials, history and the password ${here}. Export Excel first.`}>
+          <button
+            className="danger"
+            onClick={async () => {
+              if (!(await typeToConfirm("Delete all sites, credentials, history and the password? This cannot be undone.", "ERASE", { title: "Erase everything" }))) return;
+              await Store.erase(app.store.kv);
+              location.reload();
+            }}
+          >
+            Erase all data
+          </button>
+        </Row>
+      </Section>
+
+      <p className="muted small set-about">
+        {APP_NAME} {pkg.version} · {isNative() ? "Desktop" : "Web"} app
+      </p>
+    </div>
+  );
+}
+
