@@ -256,3 +256,107 @@ kbd {
   background: transparent;
 }
 
+/* ---------------------------------------------------------------- controls */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  border-radius: var(--radius-md);
+  padding: 5px 12px;
+  min-height: 32px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-weight: 500;
+}
+button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+button.danger {
+  background: transparent;
+  border-color: var(--error);
+  color: var(--error-text);
+  font-weight: 600;
+}
+button.danger:hover:not(:disabled) {
+  background: var(--error-surface);
+}
+button.ghost-danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--error-text);
+  min-height: 0;
+}
+button.ghost-danger:hover:not(:disabled) {
+  background: var(--error-surface);
+}
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 4px 0;
+  min-height: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+input,
+select,
+textarea {
+  border: 1px solid var(--input);
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 5px 9px;
+  min-height: 32px;
+  min-width: 0;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--focus);
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+label > span {
+  font-weight: 600;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
