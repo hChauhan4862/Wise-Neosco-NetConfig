@@ -37,3 +37,100 @@ export function fileStamp(t = Date.now()): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
+export function safeName(s: string): string {
+  return s.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "site";
+}
+
+export function AppProvider({
+  store,
+  onLock,
+  toast,
+  children,
+}: {
+  store: Store;
+  onLock: () => void;
+  toast: AppState["toast"];
+  children: ReactNode;
+}) {
+  const [settings, setSettingsState] = useState<Settings | null>(null);
+  const [sites, setSites] = useState<Site[]>([]);
+
+  const reload = useCallback(async () => {
+    const [s, list] = await Promise.all([store.settings(), store.sites()]);
+    setSettingsState(s);
+    setSites(list);
+  }, [store]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const setSettings = useCallback(
+    async (s: Settings) => {
+      await store.saveSettings(s);
+      setSettingsState(s);
+    },
+    [store],
+  );
+
+  // The site in the URL wins (reload / shared link), then the last one used.
+  const [siteParam] = useParam("site", "");
+  const site = useMemo(() => {
+    if (!settings) return null;
+    return sites.find((s) => s.id === siteParam) ?? sites.find((s) => s.id === settings.activeSiteId) ?? sites[0] ?? null;
+  }, [settings, sites, siteParam]);
+  // Keep the URL pointing at the site on screen.
+  useEffect(() => {
+    if (site && siteParam !== site.id) setParams({ site: site.id });
+  }, [site, siteParam]);
+
+  const issues = useMemo(() => (site ? validate(site.tables) : []), [site]);
+
+  const saveSite = useCallback(
+    async (s: Site, reason: string, opts: { backedUp?: boolean } = {}) => {
+      let saved = await store.saveSite(s, reason);
+      if (opts.backedUp) saved = await store.markExported(saved);
+      setSites((list) => {
+        const rest = list.filter((x) => x.id !== saved.id);
+        return [...rest, saved].sort((a, b) => a.info.name.localeCompare(b.info.name));
+      });
+      return saved;
+    },
+    [store],
+  );
+
+  const selectSite = useCallback(
+    async (id: string) => {
+      if (!settings) return;
+      // A different site starts on its overview, without the previous site's filters.
+      setParams({ site: id, tab: null, q: null, oq: null, only: null, sw: null, cred: null, host: null, sel: null, loc: null }, { push: true });
+      await setSettings({ ...settings, activeSiteId: id });
+    },
+    [settings, setSettings],
+  );
+
+  const exportSite = useCallback(
+    async (s: Site, opts: { asOf?: number; suffix?: string } = {}) => {
+      const bytes = await exportWorkbook(s, { asOf: opts.asOf });
+      const name = `${safeName(s.info.name)}_${fileStamp(opts.asOf)}${opts.suffix ?? ""}.xlsx`;
+      const saved = await saveFile(name, bytes, XLSX_MIME);
+      if (!saved) return;
+      if (!opts.asOf) {
+        const marked = await store.markExported(s);
+        setSites((list) => list.map((x) => (x.id === marked.id ? marked : x)));
+      }
+      toast(`Exported ${name}`);
+    },
+    [store, toast],
+  );
+
+  if (!settings) return <div className="boot">Loading…</div>;
+
+  return (
+    <Ctx.Provider
+      value={{ store, settings, sites, site, issues, setSettings, saveSite, selectSite, reload, exportSite, lock: onLock, toast }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}
