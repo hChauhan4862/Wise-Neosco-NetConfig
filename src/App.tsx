@@ -120,3 +120,119 @@ export default function App() {
   );
 }
 
+function Shell({ locked }: { locked: boolean }) {
+  const app = useApp();
+  const [pageParam, setPage] = useParam("page", "inventory");
+  const page = (pageParam in PAGE_LABEL ? pageParam : "inventory") as Page;
+  const go = (p: Page) => setPage(p, { push: true });
+  useIdleLock(app.settings.autoLockMinutes, app.lock, locked);
+  useLeaveGuard();
+  const [help, setHelp] = useState(false);
+  useStartupUpdateCheck();
+  const site = app.site;
+  useShortcuts({
+    page: (i) => NAV[i] && go(NAV[i].id),
+    settings: () => go("settings"),
+    sites: () => go("sites"),
+    exportExcel: () => site && void app.exportSite(site),
+    lock: app.lock,
+    help: () => setHelp((h) => !h),
+  });
+  const unsaved = site && site.updatedAt > (site.exportedAt ?? 0) && Object.values(site.tables).some((t) => t.length > 0);
+
+  return (
+    <div className="shell">
+      <main>
+        <header className="topbar">
+          <Brand sub={isNative() ? "Desktop" : "Web"} />
+          <nav className="topnav" aria-label="Pages">
+            {NAV.map((n) => (
+              <button
+                key={n.id}
+                className={page === n.id ? "active" : ""}
+                onClick={() => go(n.id)}
+                aria-current={page === n.id ? "page" : undefined}
+                title={`${n.label} (${ALT} ${NAV.indexOf(n) + 1})`}
+              >
+                <span className="ico" aria-hidden>
+                  <Icon name={n.icon} />
+                </span>
+                <span className="nav-label">{n.label}</span>
+                {n.id === "inventory" && app.issues.some((i) => i.severity === "error") && <span className="dot" title="Problems found" />}
+              </button>
+            ))}
+          </nav>
+          <span className="grow" />
+          <label className="site-switch" title={`Site (${ALT} M: manage sites)`}>
+            <Icon name="building" size={15} />
+            <select
+              value={page === "sites" ? MANAGE_SITES : (site?.id ?? "")}
+              onChange={(e) => (e.target.value === MANAGE_SITES ? go("sites") : void app.selectSite(e.target.value))}
+              aria-label="Site"
+            >
+              {app.sites.length === 0 && <option value="">No site yet</option>}
+              {app.sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.info.name}
+                </option>
+              ))}
+              <option disabled>──────────</option>
+              <option value={MANAGE_SITES}>Manage sites…</option>
+            </select>
+          </label>
+          {unsaved && (
+            <div
+              className="export-pill"
+              title={`Changes since ${site!.exportedAt ? `the last Excel export (${new Date(site!.exportedAt).toLocaleString()})` : "the site was created"} are only in this ${isNative() ? "computer" : "browser"}. Keep an Excel copy.`}
+            >
+              <span className="pill-dot" aria-hidden />
+              <span className="pill-text">{site!.exportedAt ? `Not exported since ${new Date(site!.exportedAt).toLocaleDateString()}` : "Never exported"}</span>
+              <button onClick={() => void app.exportSite(site!)} title={`Export Excel (${ALT} E)`}>
+                <span className="long">Export Excel</span>
+                <span className="short">Export</span>
+              </button>
+            </div>
+          )}
+          <UpdateButton />
+          <button className="icon-btn kbd-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+            <Icon name="keyboard" size={18} />
+          </button>
+          <button className="icon-btn" onClick={app.lock} aria-label="Lock" title={`Lock (${ALT} L)`}>
+            <Icon name="lock" size={18} />
+          </button>
+          <button
+            className={`icon-btn${page === "settings" ? " active" : ""}`}
+            onClick={() => go("settings")}
+            aria-label="Settings"
+            title={`Settings (${ALT} ,)`}
+            aria-current={page === "settings" ? "page" : undefined}
+          >
+            <Icon name="settings" size={18} />
+          </button>
+        </header>
+        <div className="main-scroll">
+        {!site && page !== "sites" && page !== "settings" ? (
+          <NoSite onGo={() => go("sites")} />
+        ) : (
+          <>
+            {page === "inventory" && <InventoryPage />}
+            {page === "topology" && <TopologyPage />}
+            {page === "excel" && <ExcelPage />}
+            {page === "history" && <HistoryPage />}
+            {page === "sites" && <SitesPage />}
+            {page === "settings" && <SettingsPage />}
+          </>
+        )}
+        {/* Always mounted, so a console session survives page changes. */}
+        {site && (
+          <div className={page === "connect" ? "connect-host" : "hidden"}>
+            <ConnectPage key={site.id} visible={page === "connect"} />
+          </div>
+        )}
+        </div>
+      </main>
+      {help && <ShortcutsDialog onClose={() => setHelp(false)} />}
+    </div>
+  );
+}
+
