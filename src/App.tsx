@@ -236,3 +236,40 @@ function Shell({ locked }: { locked: boolean }) {
   );
 }
 
+/** App-wide keys (page keys live on their pages). Single keys never fire while typing. */
+function useShortcuts(h: { page: (i: number) => void; settings: () => void; sites: () => void; exportExcel: () => void; lock: () => void; help: () => void }) {
+  const ref = useRef(h);
+  ref.current = h;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = ref.current;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const digit = /^Digit([1-9])$/.exec(e.code);
+        const act: (() => void) | undefined = digit
+          ? () => k.page(Number(digit[1]) - 1)
+          : ({ Comma: k.settings, KeyM: k.sites, KeyE: k.exportExcel, KeyL: k.lock } as Record<string, () => void>)[e.code];
+        if (act) {
+          e.preventDefault();
+          act();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !(e.target as HTMLElement | null)?.closest?.(".xterm")) {
+        e.preventDefault();
+        focusSearch();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        k.help();
+      } else if (e.key === "/" && !dialogOpen()) {
+        e.preventDefault();
+        focusSearch();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
