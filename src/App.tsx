@@ -273,3 +273,10 @@ function useShortcuts(h: { page: (i: number) => void; settings: () => void; site
   }, []);
 }
 
+/** The first visible search box of the current page. */
+function focusSearch() {
+  const box = [...document.querySelectorAll<HTMLInputElement>("input.search, input[type=search]")].find((i) => i.offsetParent !== null);
+  box?.focus();
+  box?.select();
+}
+
