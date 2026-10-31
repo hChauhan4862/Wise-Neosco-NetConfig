@@ -174,3 +174,47 @@ export function SettingsPage() {
   );
 }
 
+function ChangePassword({ onDone }: { onDone: () => void }) {
+  const app = useApp();
+  const [old, setOld] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    const p = masterPasswordProblem(pw);
+    if (p) return setErr(p);
+    if (pw !== pw2) return setErr("The new passwords are different.");
+    setBusy(true);
+    try {
+      await Store.changePassword(app.store.kv, old, pw);
+      app.toast("Password changed.");
+      onDone();
+    } catch (e) {
+      setErr(e instanceof WrongPassword ? "The current password is wrong." : (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="set-form" onSubmit={(e) => void submit(e)}>
+      <input type="password" placeholder="Current password" aria-label="Current password" value={old} onChange={(e) => setOld(e.target.value)} autoComplete="current-password" autoFocus />
+      <input type="password" placeholder="New password (8+ characters)" aria-label="New password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
+      <input type="password" placeholder="Repeat new password" aria-label="Repeat new password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
+      {err && <p className="error small">{err}</p>}
+      <div className="actions left">
+        <button className="primary" disabled={busy || !old || !pw}>
+          {busy ? "Changing…" : "Change password"}
+        </button>
+        <button type="button" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
