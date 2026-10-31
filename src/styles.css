@@ -558,3 +558,67 @@ main {
   flex: 0 0 auto;
 }
 
+/* Top bar on smaller windows: first the export text goes, then the tab labels (icons stay,
+   with tooltips), then the brand text; on phones the tabs get their own row. */
+@media (max-width: 1240px) {
+  .export-pill .pill-text {
+    display: none;
+  }
+}
+@media (max-width: 1060px) {
+  .topnav .nav-label {
+    display: none;
+  }
+  .topnav button {
+    padding: 7px 9px;
+  }
+}
+@media (max-width: 860px) {
+  .topbar .brand > div {
+    display: none;
+  }
+  .site-switch select {
+    max-width: 170px;
+  }
+}
+@media (max-width: 680px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .topnav {
+    order: 10;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .topnav .nav-label {
+    display: inline;
+  }
+  .topnav button {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 6px 8px;
+  }
+  .site-switch {
+    flex: 1 1 0;
+  }
+  .site-switch select {
+    max-width: none;
+  }
+  .topbar > .grow {
+    display: none;
+  }
+  /* Phones have no keyboard for the shortcut list. */
+  .kbd-btn {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  .topnav .nav-label {
+    display: none;
+  }
+  .site-switch > svg {
+    display: none;
+  }
+}
+
