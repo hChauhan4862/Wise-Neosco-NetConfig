@@ -218,3 +218,32 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   );
 }
 
+function HostKeys() {
+  const app = useApp();
+  const keys = Object.entries(app.settings.hostKeys);
+  return (
+    <Row label="SSH host keys" help="Saved at the first SSH connection to each switch. A changed key blocks the connection until you forget it here.">
+      {keys.length === 0 ? (
+        <span className="muted small">None yet</span>
+      ) : (
+        <ul className="hostkeys">
+          {keys.map(([h, fp]) => (
+            <li key={h}>
+              <b>{h}</b> <code>{fp}</code>
+              <button
+                onClick={() => {
+                  const next = { ...app.settings.hostKeys };
+                  delete next[h];
+                  void app.setSettings({ ...app.settings, hostKeys: next });
+                }}
+              >
+                Forget
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Row>
+  );
+}
+
