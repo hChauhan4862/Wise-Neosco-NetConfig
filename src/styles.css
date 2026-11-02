@@ -918,3 +918,116 @@ table.grid {
   padding: 24px !important;
 }
 
+/* diff preview: new = green, changed = amber, deleted = red */
+.diff tr.st-new td {
+  background: var(--success-surface);
+}
+.diff tr.st-deleted td {
+  background: var(--error-surface);
+  color: var(--error-text);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklch, var(--error-text) 50%, transparent);
+}
+.diff tr.st-changed td.cell-changed {
+  background: var(--warning-surface);
+}
+.diff td.st-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.diff tr.st-new td.st-label {
+  color: var(--success-text);
+}
+.diff tr.st-changed td.st-label {
+  color: var(--warning-text);
+}
+.diff tr.st-same td {
+  color: var(--muted);
+}
+del {
+  color: var(--error-text);
+}
+ins {
+  text-decoration: none;
+  font-weight: 600;
+  color: var(--success-text);
+}
+.summary {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.chip {
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.grid .chip {
+  padding: 1px 7px;
+  font-size: var(--text-2xs);
+}
+.chip.new {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+.chip.changed {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+.chip.deleted {
+  background: var(--error-surface);
+  color: var(--error-text);
+}
+.chip.same {
+  background: var(--muted-bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.legend.new {
+  color: var(--success-text);
+}
+.legend.changed {
+  color: var(--warning-text);
+}
+.legend.deleted {
+  color: var(--error-text);
+}
+.info-diff {
+  margin-bottom: 12px;
+}
+.commit {
+  margin-top: 14px;
+}
+.commit p {
+  margin: 0 0 10px;
+}
+.issues {
+  margin-top: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 14px;
+}
+.issues summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.issues ul {
+  margin: 8px 0 4px;
+  padding-left: 18px;
+  max-height: 260px;
+  overflow: auto;
+}
+.issues li {
+  margin: 3px 0;
+}
+.issues li.error::marker {
+  color: var(--error-text);
+}
+.issues li.warning::marker {
+  color: var(--warning-text);
+}
+
