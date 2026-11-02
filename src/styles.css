@@ -849,3 +849,72 @@ main {
   width: min(280px, 100%);
 }
 
+/* ---------------------------------------------------------------- tables */
+.table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  max-height: calc(100vh - 290px);
+  min-height: 120px;
+}
+table.grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.grid th {
+  position: sticky;
+  top: 0;
+  background: var(--muted-bg);
+  color: var(--muted);
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  z-index: 1;
+}
+.grid td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.grid tbody tr:hover td {
+  background: color-mix(in oklch, var(--row-hover) 45%, transparent);
+}
+.grid tr:last-child td {
+  border-bottom: none;
+}
+.grid tr.current td {
+  background: var(--accent-surface);
+}
+.row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.row-actions button {
+  padding: 2px 9px;
+  min-height: 26px;
+  margin-left: 4px;
+}
+.row-bad td:first-child {
+  box-shadow: inset 3px 0 var(--error);
+}
+.row-warn td:first-child {
+  box-shadow: inset 3px 0 var(--warning);
+}
+.cell-bad {
+  background: var(--error-surface);
+}
+.cell-warn {
+  background: var(--warning-surface);
+}
+.empty-row {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px !important;
+}
+
