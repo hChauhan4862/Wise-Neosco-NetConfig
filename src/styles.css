@@ -697,3 +697,155 @@ main {
   }
 }
 
+/* ---------------------------------------------------------------- pieces */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+/* Equal cards in one row; the button and its note sit on the same line in every card. */
+.action-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.action-card h3,
+.action-card p {
+  margin: 0;
+}
+.action-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.cards .card p {
+  margin: 0 0 10px;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0 0 10px;
+}
+.banner.warn {
+  background: var(--warning-surface);
+  border-color: var(--warning);
+}
+.banner.bad {
+  background: var(--error-surface);
+  border-color: var(--error);
+}
+.banner span {
+  flex: 1 1 260px;
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 11px;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.tabs button.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.tabs .step {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tabs.compact {
+  margin-bottom: 12px;
+}
+.count {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+.badge {
+  font-size: var(--text-2xs);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge.error,
+.badge.deleted {
+  background: var(--error-surface);
+  color: var(--error-text);
+}
+.badge.warn,
+.badge.changed {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+.badge.new {
+  background: var(--success-surface);
+  color: var(--success-text);
+  margin-left: 6px;
+}
+.badge.muted {
+  background: var(--muted-bg);
+  color: var(--muted);
+  font-weight: 500;
+}
+.help {
+  margin: 0 0 10px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.toolbar.card {
+  padding: 12px;
+}
+.grow {
+  flex: 1;
+}
+.search {
+  width: min(280px, 100%);
+}
+
