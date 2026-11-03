@@ -1031,3 +1031,77 @@ ins {
   color: var(--warning-text);
 }
 
+/* ---------------------------------------------------------------- modals + dialogs */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(12px, 5vh, 48px) 12px;
+  overflow: auto;
+  z-index: 20;
+}
+.modal-back > .card {
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.modal {
+  width: min(760px, 100%);
+}
+.dialog-back {
+  z-index: 60;
+  align-items: center;
+}
+.dialog {
+  width: min(460px, 100%);
+}
+.dialog-msg {
+  white-space: pre-wrap;
+  margin: 0 0 12px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 0 14px;
+}
+.form-grid .wide {
+  grid-column: 1 / -1;
+}
+.pw {
+  display: flex;
+  gap: 6px;
+}
+.pw input {
+  flex: 1;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.actions.left {
+  justify-content: flex-start;
+}
+.rules {
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin-top: 6px;
+}
+.rules.bad {
+  background: var(--error-surface);
+}
+.rules.good {
+  background: var(--success-surface);
+}
+.rules ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.rules p {
+  margin: 6px 0;
+}
+
