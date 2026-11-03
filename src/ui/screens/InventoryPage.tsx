@@ -265,3 +265,21 @@ export function InventoryPage() {
   );
 }
 
+export function IssueList({ issues, title = "Problems" }: { issues: Issue[]; title?: string }) {
+  if (!issues.length) return null;
+  const errs = issues.filter((i) => i.severity === "error").length;
+  return (
+    <details className="issues" open={issues.length <= 12}>
+      <summary>
+        {title}: {errs} error{errs === 1 ? "" : "s"}, {issues.length - errs} warning{issues.length - errs === 1 ? "" : "s"}
+      </summary>
+      <ul>
+        {issues.map((i, n) => (
+          <li key={n} className={i.severity}>
+            <b>{TABLE[i.table].title}{i.row ? ` · ${i.label ?? i.row.replace("|", " ")}` : ""}</b> {i.message}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
