@@ -143,3 +143,29 @@ describe("store", () => {
   });
 });
 
+describe("tree and links", () => {
+  it("nests location ▸ switch ▸ port ▸ device and finds switch links once", async () => {
+    const { buildTree, switchLinks, endpointSummary } = await import("./tree");
+    const t = sampleSite().tables;
+    const tree = buildTree(t);
+    const office = tree.find((l) => l.name === "Office 1F")!;
+    const acc1 = office.switches.find((s) => s.sw.name === "ACCESS-1")!;
+    expect(acc1.ports.map((p) => p.port.port)).toEqual(["gi1/0/1", "gi1/0/2", "te1/0/1"]);
+    expect(acc1.ports.find((p) => p.port.port === "gi1/0/2")!.endpoints.map((e) => e.name)).toEqual(["PHONE-01"]);
+    expect(endpointSummary(acc1)).toEqual([
+      { type: "PC", count: 1 },
+      { type: "IP Phone", count: 1 },
+    ]);
+    // Each uplink is listed on both switches but is one cable.
+    expect(switchLinks(t).map((l) => `${l.a} ${l.aPort}-${l.b} ${l.bPort}`)).toEqual(["CORE-L3 te1/0/13-ACCESS-1 te1/0/1", "CORE-L3 te1/0/14-ACCESS-2 te1/0/1"]);
+  });
+  it("template export: linked names, rules and the overview sheet", async () => {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await exportWorkbook(newSite("T"), { examples: true })) as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Read Me", "Site", "Credentials", "Locations", "Networks", "Models", "VLANs", "Switches", "Ports", "Endpoints", "Policies"]);
+    const names = (wb.definedNames as unknown as { model: { name: string }[] }).model.map((n) => n.name);
+    expect(names).toContain("SwitchNames");
+  });
+});
+
