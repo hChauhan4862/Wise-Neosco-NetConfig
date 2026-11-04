@@ -169,3 +169,69 @@ describe("tree and links", () => {
   });
 });
 
+describe("lists, models and peer links", () => {
+  it("checks ports against the model layout, SFP cages, PoE and peer links", async () => {
+    const t = sampleSite().tables;
+    const clean = validate(t).filter((i) => i.severity === "error");
+    expect(clean).toEqual([]);
+    t.ports.push({ switch: "CORE-L3", port: "te1/0/25", mode: "access" });
+    t.ports.push({ switch: "CORE-L3", port: "te1/0/3", mode: "trunk", notes: "10G LR SFP", peerSwitch: "ACCESS-1", peerPort: "te1/0/2" });
+    t.ports.push({ switch: "ACCESS-1", port: "te1/0/2", mode: "trunk", peerSwitch: "ACCESS-2", peerPort: "te1/0/1" });
+    t.ports.push({ switch: "CORE-L3", port: "te1/0/5", poe: true });
+    const msgs = validate(t).map((i) => `${i.severity}: ${i.message}`).join("\n");
+    expect(msgs).toMatch(/error: te1\/0\/25 does not exist on a C1300-24XTS/);
+    expect(msgs).toMatch(/error: te1\/0\/3 is a copper \(RJ45\) port on a C1300-24XTS.*te13-24 \(SFP\)/);
+    expect(msgs).toMatch(/warning: te1\/0\/5 has no PoE/);
+    expect(msgs).toMatch(/warning: ACCESS-1 te1\/0\/2 points to ACCESS-2 te1\/0\/1, not back to CORE-L3 te1\/0\/3/);
+  });
+
+  it("flags values missing from the lists and fills them (with catalog layouts)", async () => {
+    const { fillLists, missingListEntries } = await import("./lists");
+    const t = sampleSite().tables;
+    t.switches.push({ name: "NEW-SW", model: "C1300-8FP-2G", location: "Warehouse" });
+    expect(missingListEntries(t)).toEqual({ locations: ["Warehouse"], networks: [], models: ["C1300-8FP-2G"] });
+    expect(validate(t).map((i) => i.message).join("\n")).toMatch(/“Warehouse” is not in the Locations sheet/);
+    const f = fillLists(t);
+    expect(f.models.find((m) => m.model === "C1300-8FP-2G")!.ports).toBe("gi1/0/1-8 poe; gi1/0/9-10 sfp");
+    expect(missingListEntries(f)).toEqual({ locations: [], networks: [], models: [] });
+  });
+
+  it("renames cascade to every reference", async () => {
+    const { cascadeRename, referencesTo } = await import("./lists");
+    const t = sampleSite().tables;
+    const before = t.switches.find((s) => s.name === "ACCESS-1")!;
+    const after = { ...before, name: "OFFICE-SW" };
+    expect(referencesTo(t, "switches", before)).toBe(6);
+    const r = cascadeRename({ ...t, switches: t.switches.map((s) => (s === before ? after : s)) }, "switches", before, after);
+    expect(r.ports.filter((p) => p.switch === "OFFICE-SW").length).toBe(3);
+    expect(r.ports.find((p) => p.port === "te1/0/13")!.peerSwitch).toBe("OFFICE-SW");
+    expect(r.endpoints.filter((e) => e.switch === "OFFICE-SW").length).toBe(2);
+    expect(validate(r).filter((i) => i.severity === "error")).toEqual([]);
+  });
+
+  it("upgrades data and files from earlier versions", async () => {
+    const { upgradeTables } = await import("./lists");
+    const old = {
+      vlans: [{ vlan: 10, name: "A", network: "OA", subnet: "10.0.0.0/24" }],
+      switches: [
+        { name: "SW1", model: "C1300-24T-4X", location: "Room", console: "USB-C" },
+        { name: "SW2", model: "C1300-24T-4X", location: "Room" },
+      ],
+      ports: [
+        { switch: "SW1", port: "te1/0/1", connectedTo: "SW2 te1/0/1" },
+        { switch: "SW1", port: "gi1/0/1", connectedTo: "CAM-1" },
+      ],
+      endpoints: [{ name: "CAM-1", switch: "SW1", port: "gi1/0/1" }],
+      credentials: [],
+    };
+    const u = upgradeTables(old as never);
+    expect(u.ports[0]).toMatchObject({ peerSwitch: "SW2", peerPort: "te1/0/1" });
+    expect(u.ports[1]).toMatchObject({ peerSwitch: null });
+    expect("connectedTo" in u.ports[0]).toBe(false);
+    expect("console" in u.switches[0]).toBe(false);
+    expect(u.locations.map((l) => l.name)).toEqual(["Room"]);
+    expect(u.networks.map((n) => n.name)).toEqual(["OA"]);
+    expect(u.models[0]).toMatchObject({ model: "C1300-24T-4X", ports: "gi1/0/1-24; te1/0/1-4 sfp" });
+  });
+});
+
