@@ -111,3 +111,17 @@ function readMe(wb: Workbook, info: SiteInfo, opts: ExportOptions) {
   }
 }
 
+function headerStyle(cell: import("exceljs").Cell, required = false) {
+  cell.font = { bold: true, color: { argb: required ? "FF1F1F1F" : C.headerText } };
+  cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: required ? C.required : C.header } };
+  cell.alignment = { vertical: "middle" };
+  cell.border = { bottom: { style: "thin", color: { argb: "FF999999" } } };
+}
+
+function siteSheet(wb: Workbook, info: SiteInfo) {
+  const ws = wb.addWorksheet("Site");
+  ws.columns = [{ header: "Field", width: 18 }, { header: "Value", width: 50 }];
+  ws.getRow(1).eachCell((c) => headerStyle(c));
+  for (const f of SITE_FIELDS) ws.addRow([f.label, info[f.key]]);
+}
+
