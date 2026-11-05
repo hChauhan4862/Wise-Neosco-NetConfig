@@ -68,3 +68,46 @@ function sortPorts(ports: Row[]): Row[] {
   );
 }
 
+function readMe(wb: Workbook, info: SiteInfo, opts: ExportOptions) {
+  const ws = wb.addWorksheet("Read Me", { properties: { tabColor: { argb: C.title } } });
+  ws.columns = [{ width: 22 }, { width: 26 }, { width: 70 }];
+  const title = ws.addRow([`${APP_NAME} – ${info.name || "Site"}`]);
+  title.font = { bold: true, size: 16, color: { argb: C.title } };
+  ws.addRow([`Exported ${new Date(opts.asOf ?? Date.now()).toLocaleString()} · format ${FORMAT_VERSION}`]).font = { color: { argb: C.muted }, italic: true };
+  ws.addRow([]);
+  const how = [
+    "How to use this file",
+    "• The sheets are in dependency order; fill them left to right: Credentials, Locations, Networks, Models → VLANs (uses Networks) → Switches (uses Models, Locations, VLANs, Credentials) → Ports (uses Switches, VLANs) → Endpoints (uses Switches, Ports, VLANs, Models, Locations). Keep the header row (row 1) as it is.",
+    "• Columns marked * are required. Click a cell to see what it expects; drop-downs list the allowed values.",
+    "• The sheets are linked: switch, VLAN and credential columns offer only names from their own sheets, and an endpoint's Port lists the ports of the chosen switch. Add the switch / VLAN / credential first.",
+    "• Excel refuses values that break a rule (duplicate names or IPs, bad IP or VLAN). Problems it cannot block are coloured: RED = error (e.g. IP outside its VLAN subnet, unknown VLAN), AMBER = please check (e.g. access port without VLAN).",
+    "• Pasting can bypass Excel's checks; the app checks everything again when you import.",
+    "• The nested Overview and the Topology diagram are in the app; they always show the current data.",
+    "• Rows are matched by their key column (shown below). Changing a key (e.g. renaming a switch) counts as deleting the old row and adding a new one.",
+    "• Import the file in the app (Import / Export). You will see every new, changed and deleted row before anything is saved, and choose whether deletions apply.",
+    "• A sheet you remove from the file is ignored on import (its data in the app is kept).",
+    "• The Credentials sheet holds passwords in plain text. Share this file carefully.",
+  ];
+  ws.addRow([how[0]]).font = { bold: true, size: 12 };
+  for (const l of how.slice(1)) {
+    const r = ws.addRow([l]);
+    ws.mergeCells(r.number, 1, r.number, 3);
+    r.alignment = { wrapText: true, vertical: "top" };
+    r.height = 30;
+  }
+  ws.addRow([]);
+  ws.addRow(["Sheet", "Column", "Meaning"]).eachCell((c) => headerStyle(c));
+  for (const def of TABLES) {
+    const keyCols = def.key.map((k) => def.columns.find((c) => c.key === k)!.header).join(" + ");
+    const uses = DEPENDS[def.id];
+    const r = ws.addRow([def.sheet, `Key: ${keyCols}`, `${def.help}${uses.length ? ` Uses: ${uses.join(", ")}.` : ""}`]);
+    r.font = { bold: true };
+    r.getCell(3).alignment = { wrapText: true };
+    for (const c of def.columns) {
+      const extra = c.options ? ` (${c.options.join(", ")})` : "";
+      const row = ws.addRow(["", c.header + (c.required ? " *" : ""), c.help + extra]);
+      row.getCell(3).alignment = { wrapText: true };
+    }
+  }
+}
+
