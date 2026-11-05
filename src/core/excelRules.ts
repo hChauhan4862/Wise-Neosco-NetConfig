@@ -74,3 +74,127 @@ const subnetBad = (sub: string) =>
   `AND(${sub}<>"",IFERROR(OR(${ipBadCore(net(sub))},${pref(sub)}<8,${pref(sub)}>32,MOD(${ipNum(net(sub))},2^(32-${pref(sub)}))<>0),TRUE))`;
 const vlanSubnet = (vlanCell: string) => `VLOOKUP(${vlanCell},VlanTable,4,FALSE)`;
 
+// ------------------------------------------------------------ validation
+
+export interface Dv {
+  /** Field key the rule covers (whole column, rows 2–MAX). */
+  key: string;
+  type: "list" | "custom";
+  formula: string;
+  /** "stop" blocks the value; "warning" lets the user keep it. */
+  style?: "stop" | "warning";
+  error: string;
+}
+
+const list = (key: string, formula: string, error: string, style: Dv["style"] = "stop"): Dv => ({ key, type: "list", formula, error, style });
+const custom = (key: string, formula: string, error: string, style: Dv["style"] = "stop"): Dv => ({ key, type: "custom", formula, error, style });
+const inline = (values: string[]) => `"${values.join(",")}"`;
+
+export function validations(t: TableId): Dv[] {
+  const def = TABLE[t];
+  const out: Dv[] = [];
+  // Every enum / Yes-No column gets its drop-down.
+  for (const co of def.columns) {
+    if (co.type === "bool") out.push(list(co.key, inline(["Yes", "No"]), "Choose Yes or No."));
+    if (co.type === "enum") out.push(list(co.key, inline(co.options!), `Choose one of: ${co.options!.join(", ")}.`));
+  }
+  const ip = (key: string, unique: boolean) =>
+    custom(
+      key,
+      unique ? `AND(${ipShape(c(t, key))},COUNTIF(SwitchIps,${c(t, key)})+COUNTIF(EndpointIps,${c(t, key)})=1)` : ipShape(c(t, key)),
+      unique ? "Enter an IPv4 address like 10.1.10.20 that no other switch or device uses." : "Enter an IPv4 address like 10.1.10.1.",
+    );
+  const uniqueName = (key: string, what: string, noSpaces = false) =>
+    custom(
+      key,
+      noSpaces ? `AND(ISERROR(FIND(" ",${c(t, key)})),COUNTIF(${col(t, key)},${c(t, key)})=1)` : `COUNTIF(${col(t, key)},${c(t, key)})=1`,
+      `Each ${what} once${noSpaces ? ", without spaces" : ""}.`,
+    );
+  switch (t) {
+    case "locations":
+      out.push(uniqueName("name", "location"));
+      break;
+    case "networks":
+      out.push(uniqueName("name", "network name"));
+      break;
+    case "models":
+      out.push(
+        uniqueName("model", "model", true),
+        custom("poeBudget", `AND(ISNUMBER(${c(t, "poeBudget")}),${c(t, "poeBudget")}>=0)`, "PoE budget in watts (a number), or empty."),
+      );
+      break;
+    case "vlans":
+      out.push(
+        list("network", "NetworkNames", "Pick a network from the Networks sheet (add it there first)."),
+        custom("vlan", `AND(ISNUMBER(${c(t, "vlan")}),${c(t, "vlan")}=INT(${c(t, "vlan")}),${c(t, "vlan")}>=1,${c(t, "vlan")}<=4094,COUNTIF(${col(t, "vlan")},${c(t, "vlan")})=1)`, "VLAN ID must be a whole number 1–4094 and appear only once."),
+        custom("name", `AND(LEN(${c(t, "name")})<=32,ISERROR(FIND(" ",${c(t, "name")})),COUNTIF(${col(t, "name")},${c(t, "name")})=1)`, "VLAN name: up to 32 characters, no spaces (use _ or -), each name once."),
+        custom("subnet", `AND(ISNUMBER(FIND("/",${c(t, "subnet")})),LEN(${c(t, "subnet")})<=18,ISNUMBER(--SUBSTITUTE(SUBSTITUTE(${c(t, "subnet")},".",""),"/","")))`, "Subnet like 10.1.10.0/24."),
+        ip("gateway", false),
+        ip("dhcpStart", false),
+        ip("dhcpEnd", false),
+      );
+      break;
+    case "switches":
+      out.push(
+        custom("name", `AND(LEN(${c(t, "name")})<=63,ISERROR(FIND(" ",${c(t, "name")})),COUNTIF(${col(t, "name")},${c(t, "name")})=1,COUNTIF(EndpointNames,${c(t, "name")})=0)`, "Hostname: no spaces, up to 63 characters, not used by another switch or device."),
+        list("model", "ModelNames", "Pick a model from the Models sheet (add it there first)."),
+        list("location", "LocationNames", "Pick a location from the Locations sheet (add it there first)."),
+        list("mgmtVlan", "VlanIds", "Pick a VLAN from the VLANs sheet."),
+        ip("mgmtIp", true),
+        custom("stpPriority", `AND(ISNUMBER(${c(t, "stpPriority")}),MOD(${c(t, "stpPriority")},4096)=0,${c(t, "stpPriority")}>=0,${c(t, "stpPriority")}<=61440)`, "A multiple of 4096 from 0 to 61440 (4096 for the root)."),
+      );
+      break;
+    case "ports":
+      out.push(
+        list("switch", "SwitchNames", "Pick a switch from the Switches sheet."),
+        custom("port", `AND(LEN(${c(t, "port")})<=40,ISERROR(FIND(" ",${c(t, "port")})),COUNTIFS(${col(t, "switch")},${c(t, "switch")},${col(t, "port")},${c(t, "port")})=1)`, "Port name like gi1/0/5 with no spaces, listed once per switch."),
+        list("accessVlan", "VlanIds", "Pick a VLAN from the VLANs sheet."),
+        list("nativeVlan", "VlanIds", "This VLAN is not in the VLANs sheet (VLAN 1, the default, is fine).", "warning"),
+        custom("allowedVlans", `ISNUMBER(--SUBSTITUTE(SUBSTITUTE(${c(t, "allowedVlans")},",",""),"-",""))`, "VLAN list like 10,20,30-35 (digits, commas and dashes only)."),
+        custom("lag", `AND(ISNUMBER(${c(t, "lag")}),${c(t, "lag")}=INT(${c(t, "lag")}),${c(t, "lag")}>=1,${c(t, "lag")}<=128)`, "Port-channel number from 1 to 128."),
+        list("peerSwitch", "SwitchNames", "Pick the switch at the other end from the Switches sheet."),
+        list(
+          "peerPort",
+          `OFFSET(PortNames,MATCH(${c(t, "peerSwitch")},PortSwitches,0)-1,0,MAX(1,COUNTIF(PortSwitches,${c(t, "peerSwitch")})),1)`,
+          "This port is not listed for the peer switch in this sheet. Keep it only if that is intended.",
+          "warning",
+        ),
+      );
+      break;
+    case "endpoints":
+      out.push(
+        custom("name", `AND(COUNTIF(${col(t, "name")},${c(t, "name")})=1,COUNTIF(SwitchNames,${c(t, "name")})=0)`, "Each device name once, and not the name of a switch."),
+        list("model", "ModelNames", "Pick a model from the Models sheet (add it there first)."),
+        list("location", "LocationNames", "Pick a location from the Locations sheet (add it there first)."),
+        list("vlan", "VlanIds", "Pick a VLAN from the VLANs sheet."),
+        ip("ip", true),
+        custom("mac", `OR(LEN(${c(t, "mac")})=17,LEN(${c(t, "mac")})=14)`, "MAC like aa:bb:cc:dd:ee:ff or aabb.ccdd.eeff.", "warning"),
+        list("switch", "SwitchNames", "Pick a switch from the Switches sheet."),
+        // Drop-down of the chosen switch's ports (Ports rows are grouped by switch).
+        list(
+          "port",
+          `OFFSET(PortNames,MATCH(${c(t, "switch")},PortSwitches,0)-1,0,MAX(1,COUNTIF(PortSwitches,${c(t, "switch")})),1)`,
+          "This port is not listed for the switch in the Ports sheet. Keep it only if that is intended.",
+          "warning",
+        ),
+      );
+      break;
+    case "policies":
+      out.push(
+        list("switch", "SwitchNames", "Pick a switch from the Switches sheet."),
+        custom("name", `AND(ISERROR(FIND(" ",${c(t, "name")})),COUNTIFS(${col(t, "switch")},${c(t, "switch")},${col(t, "name")},${c(t, "name")})=1)`, "Name without spaces, once per switch."),
+      );
+      break;
+    case "credentials":
+      out.push(
+        custom("name", `COUNTIF(${col(t, "name")},${c(t, "name")})=1`, "Each credential name once."),
+        custom("username", `AND(LEN(${c(t, "username")})<=32,ISERROR(FIND(" ",${c(t, "username")})))`, "Username: up to 32 characters, no spaces."),
+        custom("password", `AND(LEN(${c(t, "password")})<=64,ISERROR(FIND(" ",${c(t, "password")})),ISERROR(FIND("?",${c(t, "password")})))`, "Password: no spaces and no “?” (the switch CLI cannot receive them)."),
+      );
+      break;
+  }
+  // Excel keeps one rule per cell: the specific rule wins over the generic drop-down.
+  const seen = new Set<string>();
+  return out.reverse().filter((d) => (seen.has(d.key) ? false : (seen.add(d.key), true))).reverse();
+}
+
