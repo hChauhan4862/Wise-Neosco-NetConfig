@@ -1378,3 +1378,108 @@ ins {
   overflow: hidden;
 }
 
+/* configuration panel (right) */
+.cfg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+}
+.cfg-panel > .banner,
+.cfg-panel > .status {
+  margin: 0;
+  padding: 5px 10px;
+  font-size: var(--text-xs);
+  flex: none;
+}
+.cfg-panel > .banner.ident {
+  max-height: 30%;
+  overflow: auto;
+}
+.cfg-panel .cfg-tabs {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  background: var(--surface);
+}
+.cfg-head {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+.cfg-tabs {
+  margin-bottom: 0;
+  flex-wrap: nowrap;
+}
+.cfg-tabs button {
+  padding: 6px 7px;
+  font-size: 12.5px;
+}
+.cfg-body {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.cfg-body .status,
+.cfg-panel .status {
+  margin: 0;
+}
+.cfg-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.grid.kv th {
+  position: static;
+  width: 34%;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  color: var(--muted);
+}
+.cfg-text,
+.cmds {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  white-space: pre;
+  overflow: auto;
+  margin: 6px 0 0;
+}
+.cfg-text {
+  max-height: 60vh;
+}
+.diffs td {
+  vertical-align: top;
+}
+.diffs tr.k-missing td:first-child {
+  box-shadow: inset 3px 0 var(--error);
+}
+.diffs tr.k-different td:first-child {
+  box-shadow: inset 3px 0 var(--warning);
+}
+.diffs tr.k-extra td {
+  color: var(--muted);
+}
+.banner.ident ul {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+.ident-pick {
+  margin-right: 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
