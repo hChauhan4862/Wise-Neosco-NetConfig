@@ -286,3 +286,24 @@ function ImportPreview({ pending, onDone }: { pending: Pending; onDone: () => vo
   );
 }
 
+function DiffRow({ r, cols }: { r: RowDiff; cols: (typeof TABLE)["vlans"]["columns"] }) {
+  return (
+    <tr className={`st-${r.status}`}>
+      <td className="st-label">{STATUS_LABEL[r.status]}</td>
+      {cols.map((c) => {
+        const before = r.before ? cellText(c, r.before[c.key]) : "";
+        const after = r.after ? cellText(c, r.after[c.key]) : "";
+        if (r.status === "changed" && r.changed.includes(c.key)) {
+          return (
+            <td key={c.key} className="cell-changed">
+              {before && <del>{before}</del>}
+              {before && after && " → "}
+              {after ? <ins>{after}</ins> : <em>(empty)</em>}
+            </td>
+          );
+        }
+        return <td key={c.key}>{r.status === "deleted" ? before : after}</td>;
+      })}
+    </tr>
+  );
+}
