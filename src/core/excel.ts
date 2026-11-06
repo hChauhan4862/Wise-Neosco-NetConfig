@@ -203,3 +203,16 @@ function dataSheet(wb: Workbook, def: TableDef, rows: Row[]) {
 
 // ------------------------------------------------------------------ import
 
+export interface ImportProblem {
+  sheet: string;
+  /** Excel row number (1-based), or 0 for the whole sheet. */
+  row: number;
+  message: string;
+}
+
+export interface ParsedWorkbook {
+  info: Partial<SiteInfo>;
+  tables: Partial<Tables>;
+  problems: ImportProblem[];
+}
+
