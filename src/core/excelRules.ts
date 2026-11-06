@@ -200,3 +200,9 @@ export function validations(t: TableId): Dv[] {
 
 // ------------------------------------------------------------ colouring
 
+export interface Cf {
+  key: string;
+  level: "error" | "warning";
+  formula: string;
+}
+
