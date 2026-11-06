@@ -268,3 +268,55 @@ export async function parseWorkbook(data: ArrayBuffer | Uint8Array): Promise<Par
   return { info, tables, problems };
 }
 
+function readSheet(ws: Worksheet, def: TableDef, problems: ImportProblem[]): Row[] {
+  const head = ws.getRow(1);
+  const map = new Map<number, (typeof def.columns)[number]>();
+  // Files from earlier versions: Ports had "Connected To" (now Peer Switch / Peer Port).
+  let legacyConnected: number | null = null;
+  head.eachCell((cell, colNo) => {
+    const h = norm(text(cell.value));
+    if (!h) return;
+    const col = def.columns.find((c) => norm(c.header) === h || norm(c.key) === h);
+    if (col) map.set(colNo, col);
+    else if (def.id === "ports" && h === "connectedto") legacyConnected = colNo;
+    else if (def.id === "switches" && h === "console") {
+      problems.push({ sheet: ws.name, row: 1, message: "Column “Console” moved to the Models sheet and was ignored here." });
+    } else problems.push({ sheet: ws.name, row: 1, message: `Column “${text(cell.value)}” is not used by the app and was ignored.` });
+  });
+  if (legacyConnected !== null)
+    problems.push({
+      sheet: ws.name,
+      row: 1,
+      message: "Old “Connected To” column: switch links were converted to Peer Switch / Peer Port; device connections come from the Endpoints sheet.",
+    });
+  for (const c of def.columns)
+    if (legacyConnected !== null && (c.key === "peerSwitch" || c.key === "peerPort")) continue;
+    else if (![...map.values()].includes(c))
+      problems.push({
+        sheet: ws.name,
+        row: 1,
+        message: `Column “${c.header}” is missing${c.required ? "" : "; its values are treated as empty"}.`,
+      });
+  const rows: Row[] = [];
+  ws.eachRow({ includeEmpty: false }, (r, n) => {
+    if (n === 1) return;
+    const raw = new Map<string, unknown>();
+    let any = false;
+    for (const [colNo, col] of map) {
+      const v = r.getCell(colNo).value;
+      if (v !== null && v !== undefined && String(text(v)).trim() !== "") any = true;
+      raw.set(col.key, v);
+    }
+    if (!any) return;
+    const row: Row = {};
+    for (const col of def.columns) {
+      const { value, problem } = parseCell(col, raw.has(col.key) ? normalizeExcel(raw.get(col.key)) : null);
+      row[col.key] = value;
+      if (problem) problems.push({ sheet: ws.name, row: n, message: problem });
+    }
+    if (legacyConnected !== null) row.connectedTo = text(r.getCell(legacyConnected).value) || null;
+    rows.push(row);
+  });
+  return rows;
+}
+
