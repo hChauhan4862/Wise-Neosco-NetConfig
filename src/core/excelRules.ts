@@ -198,3 +198,5 @@ export function validations(t: TableId): Dv[] {
   return out.reverse().filter((d) => (seen.has(d.key) ? false : (seen.add(d.key), true))).reverse();
 }
 
+// ------------------------------------------------------------ colouring
+
