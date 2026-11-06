@@ -216,3 +216,55 @@ export interface ParsedWorkbook {
   problems: ImportProblem[];
 }
 
+const norm = (s: string) => s.toLowerCase().replace(/[*\s_\-]/g, "");
+
+export async function parseWorkbook(data: ArrayBuffer | Uint8Array): Promise<ParsedWorkbook> {
+  const ExcelJS = await excel();
+  const wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(data instanceof Uint8Array ? (data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer) : data);
+  } catch (e) {
+    throw new Error(`This is not an Excel (.xlsx) file the app can read: ${(e as Error).message}`);
+  }
+  const problems: ImportProblem[] = [];
+  const find = (name: string) => wb.worksheets.find((w) => norm(w.name) === norm(name));
+  const known = TABLES.filter((d) => find(d.sheet));
+  if (known.length === 0)
+    throw new Error(
+      `No sheet named ${TABLES.map((t) => t.sheet).join(", ")} was found. Use a file exported from ${APP_NAME} (Export Excel or Download template).`,
+    );
+
+  const info: Partial<SiteInfo> = {};
+  const siteWs = find("Site");
+  if (siteWs) {
+    siteWs.eachRow((row, n) => {
+      if (n === 1) return;
+      const label = text(row.getCell(1).value);
+      const f = SITE_FIELDS.find((x) => norm(x.label) === norm(label));
+      if (f) info[f.key] = text(row.getCell(2).value);
+    });
+  }
+
+  const tables: Partial<Tables> = {};
+  for (const def of TABLES) {
+    const ws = find(def.sheet);
+    if (!ws) continue;
+    tables[def.id] = readSheet(ws, def, problems);
+  }
+  if (tables.ports?.some((p) => "connectedTo" in p)) {
+    const names = new Map((tables.switches ?? []).map((sw) => [normKey(sw.name), String(sw.name)]));
+    tables.ports = tables.ports.map((p) => {
+      const { connectedTo, ...rest } = p;
+      const peer = legacyPeer(connectedTo, names);
+      return { ...rest, peerSwitch: rest.peerSwitch ?? peer?.switch ?? null, peerPort: rest.peerPort ?? peer?.port ?? null };
+    });
+  }
+  // The built-in "default" row (and plain cisco/cisco rows) are not stored.
+  if (tables.credentials) {
+    const n = normalizeCredentials({ ...emptyTables(), ...tables } as Tables);
+    tables.credentials = n.credentials;
+    if (tables.switches) tables.switches = n.switches;
+  }
+  return { info, tables, problems };
+}
+
