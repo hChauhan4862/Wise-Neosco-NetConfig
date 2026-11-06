@@ -206,3 +206,102 @@ export interface Cf {
   formula: string;
 }
 
+export function highlights(t: TableId): Cf[] {
+  const e = (key: string, formula: string): Cf => ({ key, level: "error", formula });
+  const w = (key: string, formula: string): Cf => ({ key, level: "warning", formula });
+  const unknown = (cell: string, name: string) => `AND(${cell}<>"",COUNTIF(${name},${cell})=0)`;
+  // VLAN 1 is the default VLAN on every switch and need not be listed.
+  const unknownVlan = (cell: string) => `AND(${cell}<>"",${cell}<>1,COUNTIF(VlanIds,${cell})=0)`;
+  const dup = (key: string) => `AND(${c(t, key)}<>"",COUNTIF(${col(t, key)},${c(t, key)})>1)`;
+  switch (t) {
+    case "locations":
+    case "networks":
+      return [e("name", dup("name"))];
+    case "models":
+      return [e("model", dup("model"))];
+    case "vlans": {
+      const sub = c(t, "subnet");
+      const ipIn = (key: string) => [e(key, ipBad(c(t, key))), e(key, `AND(${c(t, key)}<>"",${sub}<>"",${outside(c(t, key), sub)})`)];
+      return [
+        e("vlan", dup("vlan")),
+        e("name", dup("name")),
+        e("network", unknown(c(t, "network"), "NetworkNames")),
+        e("subnet", subnetBad(sub)),
+        e("subnet", dup("subnet")),
+        ...ipIn("gateway"),
+        ...ipIn("dhcpStart"),
+        ...ipIn("dhcpEnd"),
+        e("dhcpStart", `AND(${c(t, "dhcpStart")}<>"",${c(t, "dhcpEnd")}<>"",IFERROR(${ipNum(c(t, "dhcpStart"))}>${ipNum(c(t, "dhcpEnd"))},FALSE))`),
+        w("gatewayDevice", `AND(${c(t, "gatewayDevice")}<>"",COUNTIF(SwitchNames,${c(t, "gatewayDevice")})+COUNTIF(EndpointNames,${c(t, "gatewayDevice")})=0)`),
+      ];
+    }
+    case "switches": {
+      const ipc = c(t, "mgmtIp");
+      return [
+        e("name", dup("name")),
+        e("model", unknown(c(t, "model"), "ModelNames")),
+        e("location", unknown(c(t, "location"), "LocationNames")),
+        e("mgmtVlan", unknownVlan(c(t, "mgmtVlan"))),
+        e("mgmtIp", ipBad(ipc)),
+        e("mgmtIp", `AND(${ipc}<>"",${c(t, "mgmtVlan")}<>"",${outside(ipc, vlanSubnet(c(t, "mgmtVlan")))})`),
+        e("mgmtIp", `AND(${ipc}<>"",COUNTIF(SwitchIps,${ipc})+COUNTIF(EndpointIps,${ipc})>1)`),
+        w("mgmtVlan", `AND(${ipc}<>"",${c(t, "mgmtVlan")}="")`),
+      ];
+    }
+    case "ports":
+      return [
+        e("switch", unknown(c(t, "switch"), "SwitchNames")),
+        e("port", `AND(${c(t, "port")}<>"",COUNTIFS(${col(t, "switch")},${c(t, "switch")},${col(t, "port")},${c(t, "port")})>1)`),
+        e("accessVlan", unknownVlan(c(t, "accessVlan"))),
+        w("accessVlan", `AND(${c(t, "mode")}="access",${c(t, "accessVlan")}="")`),
+        e("nativeVlan", unknownVlan(c(t, "nativeVlan"))),
+        e("peerSwitch", unknown(c(t, "peerSwitch"), "SwitchNames")),
+        e("peerSwitch", `AND(${c(t, "peerSwitch")}<>"",${c(t, "peerSwitch")}=${c(t, "switch")})`),
+        w("peerPort", `AND(${c(t, "peerPort")}<>"",${c(t, "peerSwitch")}="")`),
+        // The peer port should point back to this port.
+        w(
+          "peerPort",
+          `AND(${c(t, "peerSwitch")}<>"",${c(t, "peerPort")}<>"",COUNTIFS(PortSwitches,${c(t, "peerSwitch")},PortNames,${c(t, "peerPort")},PortPeerSwitches,${c(t, "switch")},PortPeerPorts,${c(t, "port")})=0)`,
+        ),
+        // A port is either a switch link or a device port.
+        e("peerSwitch", `AND(${c(t, "peerSwitch")}<>"",COUNTIFS(EndpointSwitches,${c(t, "switch")},EndpointPorts,${c(t, "port")})>0)`),
+      ];
+    case "endpoints": {
+      const ipc = c(t, "ip");
+      return [
+        e("name", dup("name")),
+        e("name", `AND(${c(t, "name")}<>"",COUNTIF(SwitchNames,${c(t, "name")})>0)`),
+        e("vlan", unknownVlan(c(t, "vlan"))),
+        e("location", unknown(c(t, "location"), "LocationNames")),
+        e("model", unknown(c(t, "model"), "ModelNames")),
+        e("ip", ipBad(ipc)),
+        e("ip", `AND(${ipc}<>"",${c(t, "vlan")}<>"",${outside(ipc, vlanSubnet(c(t, "vlan")))})`),
+        e("ip", `AND(${ipc}<>"",COUNTIF(SwitchIps,${ipc})+COUNTIF(EndpointIps,${ipc})>1)`),
+        e("ip", `AND(${ipc}<>"",COUNTIF(VlanGateways,${ipc})>0)`),
+        e("switch", unknown(c(t, "switch"), "SwitchNames")),
+        w("port", `AND(${c(t, "port")}<>"",${c(t, "switch")}<>"",COUNTIFS(PortSwitches,${c(t, "switch")},PortNames,${c(t, "port")})=0)`),
+        w("port", `AND(${c(t, "port")}<>"",COUNTIFS(${col(t, "switch")},${c(t, "switch")},${col(t, "port")},${c(t, "port")})>1)`),
+        w("port", `AND(${c(t, "port")}<>"",${c(t, "switch")}="")`),
+        e("port", `AND(${c(t, "port")}<>"",COUNTIFS(PortSwitches,${c(t, "switch")},PortNames,${c(t, "port")},PortPeerSwitches,"<>")>0)`),
+      ];
+    }
+    case "policies":
+      return [
+        e("switch", unknown(c(t, "switch"), "SwitchNames")),
+        w("status", `${c(t, "status")}="TODO"`),
+      ];
+    case "credentials": {
+      const pw = c(t, "password");
+      const reset = `${c(t, "reset")}="Yes"`;
+      return [
+        e("name", dup("name")),
+        e("reset", `AND(${reset},COUNTIF(${col(t, "reset")},"Yes")>1)`),
+        e("username", `AND(${reset},LOWER(${c(t, "username")})="cisco")`),
+        e(
+          "password",
+          `AND(${reset},OR(LEN(${pw})<8,ISNUMBER(SEARCH("cisco",${pw})),ISNUMBER(SEARCH("catalyst",${pw})),AND(${c(t, "username")}<>"",ISNUMBER(SEARCH(${c(t, "username")},${pw})))))`,
+        ),
+      ];
+    }
+  }
+}
