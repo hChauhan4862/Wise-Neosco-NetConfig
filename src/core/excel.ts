@@ -125,3 +125,79 @@ function siteSheet(wb: Workbook, info: SiteInfo) {
   for (const f of SITE_FIELDS) ws.addRow([f.label, info[f.key]]);
 }
 
+function dataSheet(wb: Workbook, def: TableDef, rows: Row[]) {
+  const sensitive = def.id === "credentials";
+  const ws = wb.addWorksheet(def.sheet, {
+    views: [{ state: "frozen", ySplit: 1 }],
+    properties: sensitive ? { tabColor: { argb: C.sensitive } } : undefined,
+  });
+  ws.columns = def.columns.map((c) => ({ header: c.header + (c.required ? " *" : ""), key: c.key, width: c.width ?? 16 }));
+  const head = ws.getRow(1);
+  head.height = 22;
+  def.columns.forEach((c, i) => {
+    const cell = head.getCell(i + 1);
+    headerStyle(cell, c.required);
+    cell.note = c.help + (c.options ? `\nAllowed: ${c.options.join(", ")}` : "");
+  });
+  for (const r of rows) {
+    const values = def.columns.map((c) => {
+      const v = r[c.key];
+      if (v === null || v === undefined || v === "") return null;
+      if (c.type === "bool") return v ? "Yes" : "No";
+      if (c.type === "int" || c.type === "number") return typeof v === "number" ? v : cellText(c, v);
+      return String(v);
+    });
+    ws.addRow(values);
+  }
+  for (let i = 2; i <= rows.length + 1; i++) {
+    if (i % 2 === 1) ws.getRow(i).eachCell({ includeEmpty: true }, (c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.band } }));
+  }
+  if (def.id === "credentials" && rows[0] === DEFAULT_CREDENTIAL) {
+    const r = ws.getRow(2);
+    r.font = { italic: true, color: { argb: C.muted } };
+    r.eachCell({ includeEmpty: true }, (cell) => (cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDEFF1" } }));
+  }
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: def.columns.length } };
+  def.columns.forEach((c, i) => {
+    if (c.type === "text" || c.type === "ip" || c.type === "cidr" || c.type === "vlanlist" || c.type === "password") ws.getColumn(i + 1).numFmt = "@";
+  });
+
+  // Input rules and drop-downs for the whole column, also for rows added later.
+  const dv = (ws as unknown as { dataValidations: { add: (range: string, v: object) => void } }).dataValidations;
+  for (const rule of validations(def.id)) {
+    const col = def.columns.find((c) => c.key === rule.key)!;
+    const letter = L(def.id, rule.key);
+    dv.add(`${letter}2:${letter}${MAX_ROWS}`, {
+      type: rule.type,
+      allowBlank: true,
+      formulae: [rule.formula],
+      showErrorMessage: true,
+      errorStyle: rule.style ?? "stop",
+      errorTitle: col.header.slice(0, 32),
+      error: rule.error.slice(0, 225),
+      showInputMessage: true,
+      promptTitle: col.header.slice(0, 32),
+      prompt: col.help.slice(0, 250),
+    });
+  }
+  // Problems that cannot be blocked while typing are coloured.
+  let priority = 1;
+  for (const h of highlights(def.id)) {
+    const letter = L(def.id, h.key);
+    ws.addConditionalFormatting({
+      ref: `${letter}2:${letter}${MAX_ROWS}`,
+      rules: [
+        {
+          type: "expression",
+          priority: priority++,
+          formulae: [h.formula],
+          style:
+            h.level === "error"
+              ? { fill: { type: "pattern", pattern: "solid", bgColor: { argb: C.errBg } }, font: { color: { argb: C.errFg } } }
+              : { fill: { type: "pattern", pattern: "solid", bgColor: { argb: C.warnBg } }, font: { color: { argb: C.warnFg } } },
+        },
+      ],
+    });
+  }
+}
+
