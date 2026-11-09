@@ -332,3 +332,7 @@ function normalizeExcel(v: unknown): unknown {
   return v;
 }
 
+function text(v: unknown): string {
+  const n = normalizeExcel(v);
+  return n === null || n === undefined ? "" : String(n).trim();
+}
