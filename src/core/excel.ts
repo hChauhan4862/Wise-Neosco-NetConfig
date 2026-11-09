@@ -320,3 +320,15 @@ function readSheet(ws: Worksheet, def: TableDef, problems: ImportProblem[]): Row
   return rows;
 }
 
+function normalizeExcel(v: unknown): unknown {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (v && typeof v === "object") {
+    const o = v as { richText?: { text: string }[]; result?: unknown; text?: unknown; error?: unknown };
+    if (o.richText) return o.richText.map((t) => t.text).join("");
+    if ("result" in o) return o.result ?? null;
+    if ("text" in o) return o.text;
+    if ("error" in o) return null;
+  }
+  return v;
+}
+
