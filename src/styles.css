@@ -1567,3 +1567,28 @@ ins {
   border-color: var(--error);
 }
 
+/* ---------------------------------------------------------------- toasts */
+.toasts {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 70;
+  max-width: min(440px, calc(100vw - 32px));
+}
+.toast {
+  background: var(--overlay);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.toast.error {
+  background: var(--error-surface);
+  border-color: var(--error);
+  color: var(--error-text);
+}
+
