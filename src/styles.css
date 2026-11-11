@@ -1483,3 +1483,55 @@ ins {
   font-weight: 600;
 }
 
+/* Connect on smaller windows. Wide: switches | console | config. Medium: narrower columns.
+   Narrow: the config panel goes under the console and the page scrolls. Phone: one column. */
+@media (max-width: 1360px) {
+  .connect-layout,
+  .connect-layout.with-panel {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .connect-layout.with-panel {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(320px, 42%);
+  }
+}
+@media (max-width: 1080px) {
+  .connect-host {
+    height: auto;
+  }
+  .page.connect {
+    min-height: 0;
+  }
+  /* Switches + console fill the first screen; the config panel follows below. */
+  .connect-layout,
+  .connect-layout.with-panel {
+    flex: none;
+    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-rows: max(440px, calc(100vh - 90px)) auto;
+  }
+  .connect-layout.with-panel .cfg-panel {
+    grid-column: 1 / -1;
+    height: max(480px, 85vh);
+  }
+  .connect-main .term-box {
+    min-height: 340px;
+  }
+}
+@media (max-width: 720px) {
+  .connect-layout,
+  .connect-layout.with-panel {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .connect-layout,
+  .connect-layout.with-panel {
+    grid-template-rows: none;
+  }
+  .connect-sidebar {
+    max-height: 230px;
+  }
+  .connect-main .term-box {
+    min-height: 300px;
+    height: 55vh;
+  }
+}
+
