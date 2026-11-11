@@ -72,3 +72,114 @@ export function onWebPortsChanged(cb: () => void): () => void {
   };
 }
 
+class WebSerialLink implements Link {
+  readonly kind = "serial" as const;
+  private data = new BufferedEmitter();
+  private closed = new Emitter<string>();
+  private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private isClosed = false;
+
+  constructor(
+    private port: SerialPort,
+    readonly label: string,
+  ) {}
+
+  async open(baud: number) {
+    try {
+      await this.port.open({ baudRate: baud, bufferSize: 65536 });
+    } catch (e) {
+      const m = (e as Error).message;
+      throw new Error(
+        /already open/i.test(m)
+          ? "This port is already open (another tab or program is using it)."
+          : /failed to open/i.test(m)
+            ? "The port could not be opened. Close other programs using it (PuTTY, Tera Term) and check the driver."
+            : m,
+      );
+    }
+    void this.pump();
+  }
+
+  private async pump() {
+    let reason = "Disconnected";
+    try {
+      while (this.port.readable && !this.isClosed) {
+        this.reader = this.port.readable.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await this.reader.read();
+            if (done) break;
+            if (value?.length) this.data.emit(value);
+          }
+        } finally {
+          this.reader.releaseLock();
+          this.reader = null;
+        }
+      }
+    } catch (e) {
+      reason = (e as Error).message || reason;
+    }
+    if (!this.isClosed) {
+      this.isClosed = true;
+      try {
+        await this.port.close();
+      } catch {
+        /* already gone (cable unplugged) */
+      }
+      this.closed.emit(reason);
+    }
+  }
+
+  onData(cb: (d: Uint8Array) => void) {
+    return this.data.on(cb);
+  }
+  onClose(cb: (r: string) => void) {
+    return this.closed.on(cb);
+  }
+
+  /** Writes go out one after another: overlapping writes would lock each other out. */
+  private queue: Promise<void> = Promise.resolve();
+  write(d: Uint8Array | string): Promise<void> {
+    const job = this.queue.then(async () => {
+      const w = this.port.writable?.getWriter();
+      if (!w) throw new Error("The port is closed.");
+      try {
+        await w.write(typeof d === "string" ? te.encode(d) : d);
+      } finally {
+        w.releaseLock();
+      }
+    });
+    this.queue = job.catch(() => undefined);
+    return job;
+  }
+
+  async sendBreak() {
+    await this.port.setSignals({ break: true });
+    await new Promise((r) => setTimeout(r, 400));
+    await this.port.setSignals({ break: false });
+  }
+
+  async close() {
+    if (this.isClosed) return;
+    // Let queued writes (e.g. the logout) reach the switch first.
+    await Promise.race([this.queue, new Promise((r) => setTimeout(r, 1500))]);
+    this.isClosed = true;
+    try {
+      await this.reader?.cancel();
+    } catch {
+      /* ignore */
+    }
+    // Wait for the read loop and any writer to release their locks, then close.
+    for (let i = 0; i < 50 && (this.port.readable?.locked || this.port.writable?.locked); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await this.port.close();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    this.closed.emit("Closed");
+  }
+}
+
