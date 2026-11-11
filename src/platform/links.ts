@@ -34,3 +34,41 @@ const KNOWN_USB: Record<number, { name: string; switchUsb?: boolean }> = {
   0x0557: { name: "ATEN cable" },
 };
 
+function describeWebPort(p: SerialPort, i: number): PortInfo {
+  const info = p.getInfo();
+  const known = info.usbVendorId !== undefined ? KNOWN_USB[info.usbVendorId] : undefined;
+  const id = info.usbVendorId !== undefined ? `${hex(info.usbVendorId)}:${hex(info.usbProductId ?? 0)}` : "serial";
+  return {
+    id: String(i),
+    label: known?.name ?? (info.usbVendorId !== undefined ? "USB serial device" : "Serial port"),
+    detail: id,
+    switchUsb: !!known?.switchUsb,
+  };
+}
+
+const hex = (n: number) => n.toString(16).padStart(4, "0");
+
+let webPorts: SerialPort[] = [];
+
+export async function listWebPorts(): Promise<PortInfo[]> {
+  if (!("serial" in navigator)) return [];
+  webPorts = await navigator.serial.getPorts();
+  return webPorts.map(describeWebPort);
+}
+
+/** Browser port picker (needs a click). Returns the new list. */
+export async function requestWebPort(): Promise<PortInfo[]> {
+  await navigator.serial.requestPort();
+  return listWebPorts();
+}
+
+export function onWebPortsChanged(cb: () => void): () => void {
+  if (!("serial" in navigator)) return () => {};
+  navigator.serial.addEventListener("connect", cb);
+  navigator.serial.addEventListener("disconnect", cb);
+  return () => {
+    navigator.serial.removeEventListener("connect", cb);
+    navigator.serial.removeEventListener("disconnect", cb);
+  };
+}
+
