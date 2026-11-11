@@ -45,3 +45,47 @@ export class BufferedEmitter extends Emitter<Uint8Array> {
   }
 }
 
+/** Fraction of printable characters: garbage means a wrong baud rate. */
+export function readableScore(bytes: Uint8Array): number {
+  if (bytes.length === 0) return 0;
+  let ok = 0;
+  for (const b of bytes) if ((b >= 0x20 && b < 0x7f) || b === 10 || b === 13 || b === 9) ok++;
+  return ok / bytes.length;
+}
+
+export const BAUDS = [9600, 115200, 38400, 19200, 57600];
+
+/**
+ * Open at each baud rate until the console answers with readable text.
+ * `open(baud)` opens the port at that rate. Returns the link and the rate used.
+ */
+export async function openAutoBaud(
+  open: (baud: number) => Promise<Link>,
+  bauds: number[] = BAUDS,
+  listenMs = 1200,
+): Promise<{ link: Link; baud: number; answered: boolean }> {
+  let silent: number | null = null;
+  for (const baud of bauds) {
+    const link = await open(baud);
+    const got: number[] = [];
+    const off = link.onData((d) => got.push(...d));
+    try {
+      await link.write("\r");
+      await new Promise((r) => setTimeout(r, listenMs));
+    } catch (e) {
+      // Never leave a probe open: it would keep the port locked.
+      off();
+      await link.close();
+      throw e;
+    }
+    off();
+    const bytes = Uint8Array.from(got);
+    if (bytes.length > 0 && readableScore(bytes) >= 0.85) return { link, baud, answered: true };
+    // A silent console (switch still booting, or a pending prompt) at the first rate tried.
+    if (bytes.length === 0 && silent === null) silent = baud;
+    await link.close();
+  }
+  // Nothing readable: use the first silent rate, else the most common one.
+  const baud = silent ?? bauds[0];
+  return { link: await open(baud), baud, answered: false };
+}
