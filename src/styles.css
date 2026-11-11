@@ -1535,3 +1535,35 @@ ins {
   }
 }
 
+/* ---------------------------------------------------------------- capabilities, settings bits */
+.caps {
+  padding-left: 18px;
+  margin: 0;
+}
+.caps .yes::marker {
+  content: "✓  ";
+  color: var(--success-text);
+}
+.caps .no {
+  color: var(--muted);
+}
+.caps .no::marker {
+  content: "✕  ";
+  color: var(--error-text);
+}
+.hostkeys {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.hostkeys li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.danger-zone {
+  border-color: var(--error);
+}
+
