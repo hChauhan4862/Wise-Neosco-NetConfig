@@ -59,3 +59,49 @@ export function clean(text: string): string {
   return out;
 }
 
+const ERROR_MARKERS = ["% Invalid", "% Incomplete", "% Ambiguous", "% Unrecognized", "% Bad", "% Unknown", "% Error", "Error:", "ERROR:"];
+
+export function findError(out: string): string | null {
+  const l = out.split("\n").find((x) => ERROR_MARKERS.some((m) => x.trimStart().startsWith(m)));
+  return l ? l.trim() : null;
+}
+
+export interface LoginResult {
+  hostname: string;
+  mode: Mode;
+  /** The credential that is valid on the switch now. */
+  credential: Login;
+  /** The credential used to log in (before any forced change). */
+  usedLogin: Login;
+  /** The switch forced a username/password change and the reset credential was set. */
+  changed: boolean;
+  /**
+   * The switch accepted a typed password (so `credential` is proven to work).
+   * False when the console never asked for one (e.g. a console without login).
+   */
+  verified: boolean;
+  /** The console was still logged in from an earlier session; the app logged it out first. */
+  wasLoggedIn: boolean;
+  /**
+   * After a forced change: whether the new account is in the startup config, so it
+   * survives a reboot. "saved" = the app saved the config; null = no change happened.
+   */
+  persisted: "already" | "saved" | "failed" | null;
+}
+
+export interface LoginOptions {
+  login: Login;
+  /** Used when the switch forces a username/password change. */
+  reset: Login | null;
+  /** Total time limit. */
+  timeoutMs?: number;
+  /** Validate the reset credential before typing it into the switch. */
+  checkReset?: (r: Login) => string | null;
+  /**
+   * Serial consoles stay logged in after the cable is unplugged. When the prompt
+   * appears without a login, log out and log in again so the credential is tested.
+   * Not for SSH (the SSH login already checked it, and "exit" would close it).
+   */
+  reauthenticate?: boolean;
+}
+
