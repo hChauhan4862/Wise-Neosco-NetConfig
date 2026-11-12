@@ -258,3 +258,33 @@ const links = new Map<number, NativeLink>();
 const early = new Map<number, Uint8Array[]>();
 let listening: Promise<void> | null = null;
 
+function ensureListening() {
+  return (listening ??= (async () => {
+    // This page has no connections yet: anything still open in the app is left over from
+    // before a reload and would keep the serial port locked.
+    await invoke("link_close_all").catch(() => undefined);
+    await listen<DataEvent>("link-data", (p) => {
+      const d = Uint8Array.from(p.data);
+      const l = links.get(p.id);
+      if (l) l.data.emit(d);
+      else early.set(p.id, [...(early.get(p.id) ?? []), d]);
+    });
+    await listen<CloseEvent>("link-closed", (p) => links.get(p.id)?.ended(p.reason));
+  })());
+}
+
+/** Desktop: at start-up, release connections left over from before a reload. */
+export function initNativeLinks(): void {
+  if (isNative()) void ensureListening();
+}
+
+async function openNative(kind: "serial" | "ssh" | "telnet", label: string, opener: () => Promise<number>): Promise<NativeLink> {
+  await ensureListening();
+  const id = await opener();
+  const link = new NativeLink(kind, label, id);
+  links.set(id, link);
+  for (const d of early.get(id) ?? []) link.data.emit(d);
+  early.delete(id);
+  return link;
+}
+
