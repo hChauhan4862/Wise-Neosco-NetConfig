@@ -252,3 +252,9 @@ class NativeLink implements Link {
   }
 }
 
+// One global listener; events are routed by link id. Bytes for an id that has no
+// link object yet (the instant after open) are kept until it exists.
+const links = new Map<number, NativeLink>();
+const early = new Map<number, Uint8Array[]>();
+let listening: Promise<void> | null = null;
+
