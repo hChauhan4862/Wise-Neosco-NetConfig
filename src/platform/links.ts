@@ -288,3 +288,35 @@ async function openNative(kind: "serial" | "ssh" | "telnet", label: string, open
   return link;
 }
 
+export function openNativeSerial(port: string, baud: number): Promise<Link> {
+  return openNative("serial", `${port} @ ${baud}`, () => invoke<number>("serial_open", { port, baud }));
+}
+
+export interface SshResult {
+  link: Link;
+  fingerprint: string;
+}
+
+export async function openSsh(host: string, port: number, username: string, password: string, knownFingerprint: string | null): Promise<SshResult> {
+  let fingerprint = "";
+  const link = await openNative("ssh", `SSH ${username}@${host}`, async () => {
+    const r = await invoke<{ id: number; fingerprint: string }>("ssh_open", { host, port, username, password, knownFingerprint });
+    fingerprint = r.fingerprint;
+    return r.id;
+  });
+  return { link, fingerprint };
+}
+
+export function openTelnet(host: string, port: number): Promise<Link> {
+  return openNative("telnet", `Telnet ${host}`, () => invoke<number>("telnet_open", { host, port }));
+}
+
+// ------------------------------------------------------------ shared
+
+export async function listPorts(): Promise<PortInfo[]> {
+  return isNative() ? listNativePorts() : listWebPorts();
+}
+
+export function openSerial(portId: string, baud: number): Promise<Link> {
+  return isNative() ? openNativeSerial(portId, baud) : openWebSerial(portId, baud);
+}
