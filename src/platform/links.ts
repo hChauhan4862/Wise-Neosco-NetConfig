@@ -200,3 +200,55 @@ interface NativePort {
   switchUsb: boolean;
 }
 
+export async function listNativePorts(): Promise<PortInfo[]> {
+  const ports = await invoke<NativePort[]>("serial_list");
+  return ports.map((p) => ({ id: p.name, label: p.chip ? `${p.name} – ${p.chip}` : p.name, detail: p.description, switchUsb: p.switchUsb }));
+}
+
+interface DataEvent {
+  id: number;
+  data: number[];
+}
+interface CloseEvent {
+  id: number;
+  reason: string;
+}
+
+class NativeLink implements Link {
+  readonly data = new BufferedEmitter();
+  private closed = new Emitter<string>();
+  done = false;
+
+  constructor(
+    readonly kind: "serial" | "ssh" | "telnet",
+    readonly label: string,
+    readonly id: number,
+  ) {}
+
+  onData(cb: (d: Uint8Array) => void) {
+    return this.data.on(cb);
+  }
+  onClose(cb: (r: string) => void) {
+    return this.closed.on(cb);
+  }
+  ended(reason: string) {
+    if (this.done) return;
+    this.done = true;
+    links.delete(this.id);
+    this.closed.emit(reason);
+  }
+  async write(d: Uint8Array | string) {
+    if (this.done) throw new Error("The connection is closed.");
+    const bytes = typeof d === "string" ? te.encode(d) : d;
+    await invoke("link_write", { id: this.id, data: Array.from(bytes) });
+  }
+  async sendBreak() {
+    if (this.kind === "serial") await invoke("serial_break", { id: this.id });
+  }
+  async close() {
+    if (this.done) return;
+    await invoke("link_close", { id: this.id }).catch(() => undefined);
+    this.ended("Closed");
+  }
+}
+
