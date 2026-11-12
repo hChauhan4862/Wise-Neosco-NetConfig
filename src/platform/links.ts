@@ -183,3 +183,11 @@ class WebSerialLink implements Link {
   }
 }
 
+export async function openWebSerial(portId: string, baud: number): Promise<Link> {
+  const port = webPorts[Number(portId)];
+  if (!port) throw new Error("That port is no longer available. Pick it again.");
+  const link = new WebSerialLink(port, `${describeWebPort(port, Number(portId)).label} @ ${baud}`);
+  await link.open(baud);
+  return link;
+}
+
