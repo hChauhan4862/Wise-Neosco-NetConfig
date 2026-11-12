@@ -193,3 +193,10 @@ export async function openWebSerial(portId: string, baud: number): Promise<Link>
 
 // ------------------------------------------------------------ desktop (Tauri)
 
+interface NativePort {
+  name: string;
+  description: string;
+  chip: string | null;
+  switchUsb: boolean;
+}
+
