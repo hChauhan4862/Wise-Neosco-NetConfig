@@ -1,0 +1,35 @@
+[package]
+name = "cisco-tool"
+version = "1.0.1"
+description = "Cisco Tool"
+license = "MIT"
+repository = "https://github.com/hChauhan4862/cisco-tool"
+edition = "2021"
+publish = false
+
+[lib]
+name = "cisco_tool_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serialport = "4.10.1"
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "macros"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
