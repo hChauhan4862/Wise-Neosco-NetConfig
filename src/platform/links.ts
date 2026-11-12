@@ -191,3 +191,5 @@ export async function openWebSerial(portId: string, baud: number): Promise<Link>
   return link;
 }
 
+// ------------------------------------------------------------ desktop (Tauri)
+
