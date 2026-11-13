@@ -1,0 +1,110 @@
+name: Release (desktop)
+
+# Builds the desktop app for the platforms listed in the repository variable
+# RELEASE_PLATFORMS (comma separated: macos, windows, linux, linux-arm).
+# Default: macos,windows,linux. Change it under Settings → Secrets and variables →
+# Actions → Variables, e.g. RELEASE_PLATFORMS = macos,windows,linux,linux-arm
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.2.0"
+        required: true
+      platforms:
+        description: "Override platforms for this run (e.g. macos,windows)"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - id: plan
+        env:
+          WANT: ${{ github.event.inputs.platforms || vars.RELEASE_PLATFORMS || 'macos,windows,linux' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          all_ = {
+            "macos":     {"name": "macos-universal", "os": "macos-latest",     "args": "--target universal-apple-darwin", "rust_targets": "aarch64-apple-darwin,x86_64-apple-darwin"},
+            "windows":   {"name": "windows-x64",     "os": "windows-latest",   "args": "", "rust_targets": ""},
+            "linux":     {"name": "linux-x64",       "os": "ubuntu-22.04",     "args": "", "rust_targets": ""},
+            "linux-arm": {"name": "linux-arm64",     "os": "ubuntu-22.04-arm", "args": "", "rust_targets": ""},
+          }
+          want = [w.strip() for w in os.environ["WANT"].split(",") if w.strip()]
+          bad = [w for w in want if w not in all_]
+          if bad:
+              raise SystemExit(f"Unknown platform(s): {bad}. Use: {', '.join(all_)}")
+          print("matrix=" + json.dumps({"include": [all_[w] for w in want]}))
+          PY
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "Cisco Tool $TAG" --notes-file .github/release-notes.md
+          fi
+          echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libudev-dev libssl-dev libxdo-dev rpm
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.name }}
+      - run: pnpm install --frozen-lockfile
+      - name: Version from tag
+        shell: bash
+        run: node scripts/set-version.mjs "${TAG#v}"
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Signs the update packages; the app checks them with the public key in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.plan.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
