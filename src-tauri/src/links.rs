@@ -54,3 +54,43 @@ impl Links {
     }
 }
 
+#[derive(Clone, Serialize)]
+struct DataEvent {
+    id: u64,
+    data: Vec<u8>,
+}
+
+#[derive(Clone, Serialize)]
+struct CloseEvent {
+    id: u64,
+    reason: String,
+}
+
+fn emit_data(app: &AppHandle, id: u64, data: &[u8]) {
+    let _ = app.emit(
+        "link-data",
+        DataEvent {
+            id,
+            data: data.to_vec(),
+        },
+    );
+}
+
+fn emit_closed(app: &AppHandle, id: u64, reason: String) {
+    if let Some(links) = app.try_state::<Links>() {
+        links.map.lock().unwrap().remove(&id);
+    }
+    let _ = app.emit("link-closed", CloseEvent { id, reason });
+}
+
+// ------------------------------------------------------------------ serial
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortInfo {
+    name: String,
+    description: String,
+    chip: Option<String>,
+    switch_usb: bool,
+}
+
