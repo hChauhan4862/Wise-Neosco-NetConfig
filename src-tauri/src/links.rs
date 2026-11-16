@@ -94,3 +94,57 @@ pub struct PortInfo {
     switch_usb: bool,
 }
 
+/// Known USB console chips: (vendor id, name, the switch's own USB console?).
+const KNOWN: &[(u16, &str, bool)] = &[
+    (0x05a6, "Cisco USB console", true),
+    (0x0525, "Catalyst 1300 USB-C console", true),
+    (0x10c4, "Silicon Labs CP210x cable", false),
+    (0x0403, "FTDI cable", false),
+    (0x067b, "Prolific cable", false),
+    (0x1a86, "CH340 cable", false),
+    (0x0557, "ATEN cable", false),
+];
+
+#[tauri::command]
+pub fn serial_list() -> Vec<PortInfo> {
+    let mut out: Vec<PortInfo> = serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| {
+            let (description, chip, switch_usb) = match &p.port_type {
+                serialport::SerialPortType::UsbPort(u) => {
+                    let known = KNOWN.iter().find(|k| k.0 == u.vid);
+                    (
+                        format!(
+                            "USB {:04x}:{:04x} {} {}",
+                            u.vid,
+                            u.pid,
+                            u.manufacturer.clone().unwrap_or_default(),
+                            u.product.clone().unwrap_or_default()
+                        )
+                        .trim()
+                        .to_string(),
+                        Some(known.map_or("USB serial", |k| k.1).to_string()),
+                        known.is_some_and(|k| k.2),
+                    )
+                }
+                serialport::SerialPortType::PciPort => ("PCI serial port".into(), None, false),
+                serialport::SerialPortType::BluetoothPort => ("Bluetooth".into(), None, false),
+                serialport::SerialPortType::Unknown => ("Serial port".into(), None, false),
+            };
+            PortInfo {
+                name: p.port_name,
+                description,
+                chip,
+                switch_usb,
+            }
+        })
+        .collect();
+    // macOS lists each device twice (cu.* and tty.*); cu.* is the one to use.
+    if cfg!(target_os = "macos") {
+        out.retain(|p| !p.name.starts_with("/dev/tty."));
+    }
+    out.sort_by_key(|p| (!p.switch_usb, p.chip.is_none(), p.name.clone()));
+    out
+}
+
