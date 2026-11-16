@@ -71,3 +71,37 @@ pub fn kv_clear(kv: State<Kv>) -> Result<(), String> {
     kv.with(|c| c.execute_batch("DELETE FROM kv; VACUUM;"))
 }
 
+#[tauri::command]
+pub fn kv_path(kv: State<Kv>) -> String {
+    kv.path.display().to_string()
+}
+
+#[derive(serde::Serialize)]
+pub struct Usage {
+    /** (kind of key = text before the first ':', rows, bytes of keys + values) */
+    groups: Vec<(String, u64, u64)>,
+    /** The database file plus its WAL and shared-memory files. */
+    file_bytes: u64,
+}
+
+#[tauri::command]
+pub fn kv_usage(kv: State<Kv>) -> Result<Usage, String> {
+    let groups = kv.with(|c| {
+        let mut st = c.prepare(
+            "SELECT CASE WHEN instr(key, ':') > 0 THEN substr(key, 1, instr(key, ':') - 1) ELSE key END AS kind,
+                    COUNT(*), SUM(length(key) + length(value))
+             FROM kv GROUP BY kind",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)? as u64)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    let mut file_bytes = 0;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut p = kv.path.clone().into_os_string();
+        p.push(suffix);
+        if let Ok(m) = std::fs::metadata(&p) {
+            file_bytes += m.len();
+        }
+    }
+    Ok(Usage { groups, file_bytes })
+}
