@@ -148,3 +148,42 @@ pub fn serial_list() -> Vec<PortInfo> {
     out
 }
 
+/// Close a serial port completely and wait until the reader thread has dropped its copy.
+/// macOS (and Linux) keep the exclusive lock (TIOCEXCL) while ANY copy of the file is open,
+/// so returning earlier makes an immediate re-open fail with "busy".
+fn close_serial(port: Box<dyn serialport::SerialPort>, stop: Arc<AtomicBool>, ended: std::sync::mpsc::Receiver<()>) {
+    stop.store(true, Ordering::SeqCst);
+    // Unsent output can make close() wait for the line to drain: throw it away.
+    let _ = port.clear(serialport::ClearBuffer::All);
+    drop(port);
+    // The reader wakes at least every 100 ms (read timeout).
+    let _ = ended.recv_timeout(Duration::from_secs(2));
+}
+
+/// Remove and close handles; returns how many were closed.
+fn close_where(links: &Links, pick: impl Fn(&Handle) -> bool) -> usize {
+    let stale: Vec<Handle> = {
+        let mut map = links.map.lock().unwrap();
+        let ids: Vec<u64> = map.iter().filter(|(_, h)| pick(h)).map(|(id, _)| *id).collect();
+        ids.into_iter().filter_map(|id| map.remove(&id)).collect()
+    };
+    let n = stale.len();
+    for h in stale {
+        close_handle(h);
+    }
+    n
+}
+
+fn close_handle(h: Handle) {
+    match h {
+        Handle::Serial { port, stop, ended, .. } => close_serial(port, stop, ended),
+        Handle::Tcp { stream, stop } => {
+            stop.store(true, Ordering::SeqCst);
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        Handle::Ssh { tx } => {
+            let _ = tx.send(SshCmd::Close);
+        }
+    }
+}
+
