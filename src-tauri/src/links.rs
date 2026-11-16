@@ -187,3 +187,50 @@ fn close_handle(h: Handle) {
     }
 }
 
+#[tauri::command]
+pub async fn serial_open(app: AppHandle, port: String, baud: u32) -> Result<u64, String> {
+    // Off the main thread: releasing a stale handle can take a moment.
+    tauri::async_runtime::spawn_blocking(move || open_serial(app, port, baud))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn open_serial(app: AppHandle, port: String, baud: u32) -> Result<u64, String> {
+    let links = app.state::<Links>();
+    // A handle for this port left over from before (e.g. the window was reloaded while
+    // connected) still holds the exclusive lock: release it first.
+    close_where(&links, |h| matches!(h, Handle::Serial { path, .. } if *path == port));
+    let p = serialport::new(&port, baud)
+        .timeout(Duration::from_millis(100))
+        .open()
+        .map_err(|e| serial_hint(&port, &e))?;
+    let mut reader = p.try_clone().map_err(|e| e.to_string())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let (ended_tx, ended) = std::sync::mpsc::channel();
+    let id = links.add(Handle::Serial {
+        port: p,
+        stop: stop.clone(),
+        path: port.clone(),
+        ended,
+    });
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let reason = loop {
+            if stop.load(Ordering::SeqCst) {
+                break "Closed".to_string();
+            }
+            match reader.read(&mut buf) {
+                Ok(0) => {}
+                Ok(n) => emit_data(&app, id, &buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => break format!("The port stopped: {e} (cable unplugged?)"),
+            }
+        };
+        drop(reader);
+        let _ = ended_tx.send(());
+        emit_closed(&app, id, reason);
+    });
+    Ok(id)
+}
+
