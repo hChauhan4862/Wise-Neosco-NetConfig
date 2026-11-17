@@ -507,3 +507,36 @@ pub fn link_write(links: State<Links>, id: u64, data: Vec<u8>) -> Result<(), Str
     }
 }
 
+#[tauri::command]
+pub async fn link_close(app: AppHandle, id: u64) {
+    // Off the main thread: closing waits for the reader to let go of the port.
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let h = app.state::<Links>().map.lock().unwrap().remove(&id);
+        if let Some(h) = h {
+            close_handle(h);
+        }
+    })
+    .await;
+}
+
+/// Close every connection. The page calls this when it starts: a fresh page has no
+/// connections, so anything still open is left over from before a reload.
+#[tauri::command]
+pub async fn link_close_all(app: AppHandle) -> usize {
+    tauri::async_runtime::spawn_blocking(move || close_where(&app.state::<Links>(), |_| true))
+        .await
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telnet_negotiation() {
+        let mut t = Telnet::default();
+        let (data, reply) = t.feed(&[IAC, WILL, OPT_ECHO, b'h', IAC, DO, 24, b'i', IAC, IAC, IAC, SB, 24, 1, IAC, SE, b'!']);
+        assert_eq!(data, vec![b'h', b'i', IAC, b'!']);
+        assert_eq!(reply, vec![IAC, DO, OPT_ECHO, IAC, WONT, 24]);
+    }
+}
