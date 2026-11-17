@@ -274,3 +274,55 @@ const SE: u8 = 240;
 const OPT_ECHO: u8 = 1;
 const OPT_SGA: u8 = 3;
 
+#[tauri::command]
+pub async fn telnet_open(app: AppHandle, host: String, port: u16) -> Result<u64, String> {
+    let links = app.state::<Links>();
+    let addr = (host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|e| format!("Unknown host {host}: {e}"))?
+        .next()
+        .ok_or_else(|| format!("Unknown host {host}"))?;
+    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8))
+        .map_err(|e| format!("Cannot reach {host}:{port}: {e}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .map_err(|e| e.to_string())?;
+    let mut reader = stream.try_clone().map_err(|e| e.to_string())?;
+    let mut replies = stream.try_clone().map_err(|e| e.to_string())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let id = links.add(Handle::Tcp {
+        stream,
+        stop: stop.clone(),
+    });
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut state = Telnet::default();
+        let reason = loop {
+            if stop.load(Ordering::SeqCst) {
+                break "Closed".to_string();
+            }
+            match reader.read(&mut buf) {
+                Ok(0) => break "The switch closed the Telnet session.".to_string(),
+                Ok(n) => {
+                    let (data, reply) = state.feed(&buf[..n]);
+                    if !reply.is_empty() {
+                        let _ = replies.write_all(&reply);
+                    }
+                    if !data.is_empty() {
+                        emit_data(&app2, id, &data);
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(e) => break format!("Telnet connection lost: {e}"),
+            }
+        };
+        emit_closed(&app2, id, reason);
+    });
+    Ok(id)
+}
+
