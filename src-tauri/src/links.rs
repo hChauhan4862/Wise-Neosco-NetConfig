@@ -482,3 +482,5 @@ pub async fn ssh_open(
     Ok(SshOpened { id, fingerprint })
 }
 
+// ------------------------------------------------------------------ shared
+
