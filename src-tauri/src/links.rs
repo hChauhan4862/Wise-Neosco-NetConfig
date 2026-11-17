@@ -326,3 +326,51 @@ pub async fn telnet_open(app: AppHandle, host: String, port: u16) -> Result<u64,
     Ok(id)
 }
 
+/// Minimal Telnet client: accept the server's ECHO and SGA, refuse everything else.
+#[derive(Default)]
+struct Telnet {
+    state: u8, // 0 data, 1 after IAC, 2 after WILL/WONT/DO/DONT, 3 in SB, 4 SB after IAC
+    verb: u8,
+}
+
+impl Telnet {
+    fn feed(&mut self, input: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let mut data = Vec::with_capacity(input.len());
+        let mut reply = Vec::new();
+        for &b in input {
+            match self.state {
+                0 if b == IAC => self.state = 1,
+                0 => data.push(b),
+                1 => match b {
+                    IAC => {
+                        data.push(IAC);
+                        self.state = 0;
+                    }
+                    WILL | WONT | DO | DONT => {
+                        self.verb = b;
+                        self.state = 2;
+                    }
+                    SB => self.state = 3,
+                    _ => self.state = 0,
+                },
+                2 => {
+                    match self.verb {
+                        WILL if b == OPT_ECHO || b == OPT_SGA => reply.extend([IAC, DO, b]),
+                        WILL => reply.extend([IAC, DONT, b]),
+                        DO if b == OPT_SGA => reply.extend([IAC, WILL, b]),
+                        DO => reply.extend([IAC, WONT, b]),
+                        _ => {}
+                    }
+                    self.state = 0;
+                }
+                3 if b == IAC => self.state = 4,
+                3 => {}
+                4 if b == SE => self.state = 0,
+                4 => self.state = 3,
+                _ => self.state = 0,
+            }
+        }
+        (data, reply)
+    }
+}
+
