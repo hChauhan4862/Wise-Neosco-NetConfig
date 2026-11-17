@@ -374,3 +374,111 @@ impl Telnet {
     }
 }
 
+// ------------------------------------------------------------------ ssh
+
+struct SshHandler {
+    expected: Option<String>,
+    seen: Arc<Mutex<Option<String>>>,
+}
+
+impl client::Handler for SshHandler {
+    type Error = russh::Error;
+
+    async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+        let fp = match key {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key.fingerprint(HashAlg::Sha256).to_string(),
+            PublicKeyOrCertificate::Certificate(c) => c.public_key().fingerprint(HashAlg::Sha256).to_string(),
+        };
+        *self.seen.lock().unwrap() = Some(fp.clone());
+        Ok(self.expected.as_deref().is_none_or(|e| e == fp))
+    }
+}
+
+#[derive(Serialize)]
+pub struct SshOpened {
+    id: u64,
+    fingerprint: String,
+}
+
+#[tauri::command]
+pub async fn ssh_open(
+    app: AppHandle,
+    host: String,
+    port: u16,
+    username: String,
+    password: String,
+    known_fingerprint: Option<String>,
+) -> Result<SshOpened, String> {
+    let seen = Arc::new(Mutex::new(None));
+    let handler = SshHandler {
+        expected: known_fingerprint.clone(),
+        seen: seen.clone(),
+    };
+    let config = Arc::new(client::Config {
+        inactivity_timeout: None,
+        keepalive_interval: Some(Duration::from_secs(20)),
+        ..Default::default()
+    });
+    let addr = format!("{host}:{port}");
+    let mut session = match tokio::time::timeout(Duration::from_secs(10), client::connect(config, addr.as_str(), handler)).await {
+        Err(_) => return Err(format!("Cannot reach {host}:{port}: timed out. Is this computer on the switch's network?")),
+        Ok(Err(e)) => {
+            let s = seen.lock().unwrap().clone();
+            if let (Some(exp), Some(s)) = (known_fingerprint.as_deref(), s) {
+                if exp != s {
+                    return Err(format!(
+                        "The SSH host key of {host} changed (was {exp}, now {s}). If the switch was replaced or reset, forget the stored key in Settings and connect again."
+                    ));
+                }
+            }
+            return Err(format!("Cannot connect to {host}:{port}: {e}"));
+        }
+        Ok(Ok(s)) => s,
+    };
+    let fingerprint = seen.lock().unwrap().clone().unwrap_or_default();
+    let auth = session
+        .authenticate_password(&username, &password)
+        .await
+        .map_err(|e| format!("SSH error: {e}"))?;
+    if !matches!(auth, AuthResult::Success) {
+        return Err(format!("SSH login to {host} as {username} was rejected (wrong username or password)."));
+    }
+    let mut channel = session.channel_open_session().await.map_err(|e| e.to_string())?;
+    channel
+        .request_pty(false, "xterm", 200, 50, 0, 0, &[])
+        .await
+        .map_err(|e| e.to_string())?;
+    channel.request_shell(false).await.map_err(|e| e.to_string())?;
+
+    let links = app.state::<Links>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<SshCmd>();
+    let id = links.reserve();
+    links.map.lock().unwrap().insert(id, Handle::Ssh { tx });
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _session = session; // keep the connection alive
+        let reason = loop {
+            tokio::select! {
+                msg = channel.wait() => match msg {
+                    Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => emit_data(&app2, id, &data),
+                    Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break "The switch closed the SSH session.".to_string(),
+                    _ => {}
+                },
+                cmd = rx.recv() => match cmd {
+                    Some(SshCmd::Data(bytes)) => {
+                        if channel.data(&bytes[..]).await.is_err() {
+                            break "SSH connection lost.".to_string();
+                        }
+                    }
+                    Some(SshCmd::Close) | None => {
+                        let _ = channel.close().await;
+                        break "Closed".to_string();
+                    }
+                },
+            }
+        };
+        emit_closed(&app2, id, reason);
+    });
+    Ok(SshOpened { id, fingerprint })
+}
+
