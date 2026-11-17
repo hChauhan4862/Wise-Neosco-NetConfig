@@ -484,3 +484,26 @@ pub async fn ssh_open(
 
 // ------------------------------------------------------------------ shared
 
+#[tauri::command]
+pub fn link_write(links: State<Links>, id: u64, data: Vec<u8>) -> Result<(), String> {
+    let mut map = links.map.lock().unwrap();
+    match map.get_mut(&id) {
+        Some(Handle::Serial { port, .. }) => port.write_all(&data).map_err(|e| e.to_string()),
+        Some(Handle::Tcp { stream, .. }) => {
+            // Escape IAC bytes in Telnet data.
+            let mut out = Vec::with_capacity(data.len());
+            for b in data {
+                out.push(b);
+                if b == IAC {
+                    out.push(IAC);
+                }
+            }
+            stream.write_all(&out).map_err(|e| e.to_string())
+        }
+        Some(Handle::Ssh { tx }) => tx
+            .send(SshCmd::Data(data))
+            .map_err(|_| "The SSH session is closed.".to_string()),
+        None => Err("The connection is closed.".into()),
+    }
+}
+
