@@ -234,3 +234,43 @@ fn open_serial(app: AppHandle, port: String, baud: u32) -> Result<u64, String> {
     Ok(id)
 }
 
+fn serial_hint(port: &str, e: &serialport::Error) -> String {
+    let m = e.to_string();
+    let lower = m.to_lowercase();
+    if lower.contains("permission") || lower.contains("access is denied") {
+        if cfg!(target_os = "linux") {
+            return format!("No permission to open {port}. Add your user to the dialout group (sudo usermod -aG dialout $USER) and log in again.");
+        }
+        return format!("{port} is in use by another program (PuTTY, Tera Term…) or access was denied. Close it and try again.");
+    }
+    if lower.contains("busy") || lower.contains("in use") {
+        return format!("{port} is in use by another program. Close it and try again.");
+    }
+    format!("Could not open {port}: {m}")
+}
+
+#[tauri::command]
+pub fn serial_break(links: State<Links>, id: u64) -> Result<(), String> {
+    let mut map = links.map.lock().unwrap();
+    match map.get_mut(&id) {
+        Some(Handle::Serial { port, .. }) => {
+            port.set_break().map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_millis(400));
+            port.clear_break().map_err(|e| e.to_string())
+        }
+        _ => Err("Break works on serial consoles only.".into()),
+    }
+}
+
+// ------------------------------------------------------------------ telnet
+
+const IAC: u8 = 255;
+const DONT: u8 = 254;
+const DO: u8 = 253;
+const WONT: u8 = 252;
+const WILL: u8 = 251;
+const SB: u8 = 250;
+const SE: u8 = 240;
+const OPT_ECHO: u8 = 1;
+const OPT_SGA: u8 = 3;
+
