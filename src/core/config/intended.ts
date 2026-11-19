@@ -144,3 +144,5 @@ export function intendedFor(t: Tables, info: Partial<SiteInfo>, switchName: stri
   return { sw, config: cfg, notes, factoryDefault: false };
 }
 
+// ------------------------------------------------------------------ text
+
