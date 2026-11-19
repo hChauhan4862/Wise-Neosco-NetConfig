@@ -1592,3 +1592,95 @@ ins {
   color: var(--error-text);
 }
 
+/* ---------------------------------------------------------------- overview tree */
+.grid.tree td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.grid.tree td:nth-child(6) {
+  white-space: normal;
+  min-width: 220px;
+}
+.tree-loc td {
+  background: var(--muted-bg);
+  border-top: 2px solid var(--line);
+}
+.tree-sw td {
+  font-weight: 500;
+}
+.tree-dev td {
+  color: var(--muted);
+}
+.twisty {
+  border: none;
+  background: none;
+  padding: 0 6px 0 0;
+  min-height: 0;
+  width: 20px;
+  color: var(--muted);
+}
+.twisty:hover:not(:disabled) {
+  background: none;
+}
+.twisty-space {
+  display: inline-block;
+  width: 20px;
+}
+.linkish {
+  border: none;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.linkish:hover:not(:disabled) {
+  text-decoration: underline;
+  color: var(--accent);
+  background: none;
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.grid.tree .chip {
+  font-weight: 500;
+}
+.mode {
+  font-size: var(--text-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--muted-bg);
+  border: 1px solid var(--line);
+}
+.mode-trunk {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  border-color: transparent;
+}
+.mode-access {
+  background: var(--success-surface);
+  color: var(--success-text);
+  border-color: transparent;
+}
+.mode-shutdown {
+  color: var(--muted);
+}
+.connect-btn {
+  padding: 1px 9px;
+  min-height: 22px;
+  font-size: var(--text-xs);
+  margin-left: 6px;
+}
+.grid.tree tr:not(:hover) .connect-btn {
+  opacity: 0.55;
+}
+.grid tr.builtin td {
+  background: var(--muted-bg);
+  color: var(--muted);
+  font-style: italic;
+}
+
