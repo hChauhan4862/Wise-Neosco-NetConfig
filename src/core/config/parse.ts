@@ -107,3 +107,28 @@ export function parseRunningConfig(text: string, family: Family = detectFamily(t
   return cfg;
 }
 
+function parseIfLine(ifc: IfConfig, t: string, _family: Family, trunkAdds: Set<string>) {
+  let m: RegExpExecArray | null;
+  if ((m = /^description (.+)$/.exec(t))) ifc.description = unquote(m[1]);
+  else if ((m = /^switchport mode (\S+)/.exec(t))) ifc.mode = m[1] === "trunk" ? "trunk" : m[1] === "access" ? "access" : ifc.mode;
+  else if ((m = /^switchport access vlan (\d+)/.exec(t))) ifc.accessVlan = Number(m[1]);
+  else if ((m = /^switchport trunk native vlan (\d+)/.exec(t))) ifc.nativeVlan = Number(m[1]);
+  else if ((m = /^switchport trunk allowed vlan (add |remove |except )?(.+)$/.exec(t))) {
+    const op = (m[1] ?? "").trim();
+    const list = m[2].trim();
+    trunkAdds.add(ifc.name);
+    if (list === "all") ifc.allowed = null;
+    else if (list === "none") ifc.allowed = [];
+    else if (op === "add") ifc.allowed = [...new Set([...(ifc.allowed ?? []), ...vlanIds(list)])].sort((a, b) => a - b);
+    else if (op === "remove") ifc.allowed = (ifc.allowed ?? []).filter((v) => !vlanIds(list).includes(v));
+    else if (op === "except") ifc.allowed = null;
+    else ifc.allowed = vlanIds(list);
+  } else if (t === "shutdown") ifc.shutdown = true;
+  else if (t === "no shutdown") ifc.shutdown = false;
+  else if ((m = /^channel-group (\d+)/.exec(t))) ifc.channelGroup = Number(m[1]);
+  else if (/^spanning-tree portfast(?! disable)/.test(t)) ifc.portfast = true;
+  else if (/^spanning-tree bpduguard enable/.test(t)) ifc.bpduguard = true;
+  else if (t === "no switchport") ifc.mode = "routed";
+  else if ((m = /^ip address (\S+) (\S+)/.exec(t))) ifc.ip = ipLen(m[1], m[2]);
+}
+
