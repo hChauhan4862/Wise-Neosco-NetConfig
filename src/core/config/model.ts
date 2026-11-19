@@ -40,3 +40,42 @@ export interface DhcpPool {
   end?: string | null;
 }
 
+export interface DeviceConfig {
+  family: Family;
+  hostname: string | null;
+  domain: string | null;
+  /** VLAN id → name (null = no name). VLAN 1 is left out. */
+  vlans: Map<number, string | null>;
+  svis: Map<number, SviConfig>;
+  interfaces: Map<string, IfConfig>;
+  defaultGateway: string | null;
+  routes: { prefix: string; nextHop: string }[];
+  stpMode: string | null;
+  stpPriority: number | null;
+  ipRouting: boolean;
+  dns: string[];
+  ntp: string[];
+  dhcpPools: DhcpPool[];
+  users: string[];
+}
+
+export function emptyConfig(family: Family): DeviceConfig {
+  return {
+    family,
+    hostname: null,
+    domain: null,
+    vlans: new Map(),
+    svis: new Map(),
+    interfaces: new Map(),
+    defaultGateway: null,
+    routes: [],
+    stpMode: null,
+    stpPriority: null,
+    ipRouting: false,
+    dns: [],
+    ntp: [],
+    dhcpPools: [],
+    users: [],
+  };
+}
+
