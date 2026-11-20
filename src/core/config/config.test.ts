@@ -91,3 +91,15 @@ ip dhcp pool WIFI
 !
 end`;
 
+describe("interface names and VLAN lists", () => {
+  it("normalizes names and ranges", () => {
+    expect(shortIf("TenGigabitEthernet1/0/13")).toBe("te1/0/13");
+    expect(shortIf("TwentyFiveGigE1/0/2")).toBe("twe1/0/2");
+    expect(shortIf("GigabitEthernet1/0/1")).toBe("gi1/0/1");
+    expect(shortIf("Port-channel 1")).toBe("po1");
+    expect(shortIf("vlan 10")).toBe("vlan10");
+    expect(vlanIds("10,20,30-32")).toEqual([10, 20, 30, 31, 32]);
+    expect(vlanRange([10, 11, 12, 20, 52])).toBe("10-12,20,52");
+  });
+});
+
