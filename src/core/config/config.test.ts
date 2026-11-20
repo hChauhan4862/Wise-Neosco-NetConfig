@@ -53,3 +53,41 @@ exit
 ip default-gateway 10.20.10.254
 `;
 
+const IOSXE = `Building configuration...
+
+Current configuration : 4210 bytes
+!
+version 17.9
+hostname OA-L3
+!
+ip domain name haengsung.local
+ip routing
+!
+vlan 10
+ name OA_SERVER_ROOM
+!
+vlan 11
+!
+spanning-tree mode rapid-pvst
+spanning-tree vlan 1-4094 priority 4096
+!
+interface TwentyFiveGigE1/0/2
+ description TO-2F-OA-SW01
+ switchport trunk allowed vlan 10,11,12
+ switchport trunk allowed vlan add 52,200
+ switchport mode trunk
+!
+interface TwentyFiveGigE1/0/3
+ switchport access vlan 11
+ switchport mode access
+ shutdown
+!
+interface Vlan10
+ ip address 10.5.10.1 255.255.255.0
+!
+ip dhcp pool WIFI
+ network 10.5.12.0 255.255.255.0
+ default-router 10.5.12.1
+!
+end`;
+
