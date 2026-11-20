@@ -1684,3 +1684,141 @@ ins {
   font-style: italic;
 }
 
+/* ---------------------------------------------------------------- topology */
+.topo-wrap {
+  position: relative;
+  height: calc(100vh - 200px);
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--topo-paper);
+}
+.topo-wrap.is-full {
+  border-radius: 0;
+  border: 0;
+}
+.topo-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+  /* Dotted paper, so moving the drawing shows even over empty space. */
+  background-color: var(--topo-paper);
+  background-image: radial-gradient(var(--topo-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+:root {
+  --topo-paper: var(--raised);
+  --topo-dot: var(--input);
+}
+.topo-canvas:active {
+  cursor: grabbing;
+}
+.topo-canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.topo-stage {
+  transform-origin: 0 0;
+  will-change: transform;
+  box-shadow: var(--shadow-pop);
+  border-radius: 6px;
+}
+.topo-canvas svg {
+  display: block;
+  border-radius: 6px;
+}
+.topo-hint {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--surface) 90%, transparent);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  pointer-events: none;
+  z-index: 3;
+}
+.topo-zoom,
+.topo-mini {
+  position: absolute;
+  left: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-pop);
+  z-index: 4;
+}
+.topo-zoom {
+  bottom: 12px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px;
+}
+.topo-zoom button {
+  min-width: 32px;
+  padding: 3px 8px;
+}
+.topo-zoom input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.topo-zoom .topo-pct {
+  min-width: 58px;
+  font-variant-numeric: tabular-nums;
+}
+.topo-mini {
+  bottom: 60px;
+  padding: 4px;
+  line-height: 0;
+}
+.topo-mini svg {
+  display: block;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  touch-action: none;
+}
+.topo-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  z-index: 5;
+  box-shadow: var(--shadow-pop);
+}
+.topo-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.grid.compact td {
+  padding: 3px 6px;
+  font-size: var(--text-xs);
+}
+@media (max-width: 900px) {
+  .topo-hint,
+  .topo-stats {
+    display: none;
+  }
+}
+@media (max-width: 680px), (max-height: 560px) {
+  .topo-mini,
+  .topo-zoom input[type="range"] {
+    display: none;
+  }
+}
+
