@@ -79,3 +79,32 @@ export function emptyConfig(family: Family): DeviceConfig {
   };
 }
 
+export function emptyIf(name: string): IfConfig {
+  return {
+    name,
+    description: null,
+    mode: null,
+    accessVlan: null,
+    nativeVlan: null,
+    allowed: null,
+    shutdown: false,
+    channelGroup: null,
+    portfast: false,
+    bpduguard: false,
+    ip: null,
+  };
+}
+
+// ------------------------------------------------------------------ names
+
+const PREFIXES: [RegExp, string][] = [
+  [/^(twentyfivegig(abit)?e(thernet)?|twe|tw)$/i, "twe"],
+  [/^(tengig(abit)?e(thernet)?|te)$/i, "te"],
+  [/^(gig(abit)?e(thernet)?|gi|g)$/i, "gi"],
+  [/^(fastethernet|fa|f)$/i, "fa"],
+  [/^(fortygig(abit)?e(thernet)?|fo)$/i, "fo"],
+  [/^(hundredgig(abit)?e(thernet)?|hu)$/i, "hu"],
+  [/^(port-channel|po)$/i, "po"],
+  [/^(vlan|vl)$/i, "vlan"],
+];
+
