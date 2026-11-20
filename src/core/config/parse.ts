@@ -132,3 +132,7 @@ function parseIfLine(ifc: IfConfig, t: string, _family: Family, trunkAdds: Set<s
   else if ((m = /^ip address (\S+) (\S+)/.exec(t))) ifc.ip = ipLen(m[1], m[2]);
 }
 
+function unquote(s: string): string {
+  return s.trim().replace(/^"(.*)"$/, "$1");
+}
+
