@@ -29,3 +29,135 @@ const ipMask = (cidr: string) => {
 const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const sameSet = (a: number[] | null, b: number[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((x, i) => x === b[i]));
 
+/** Factory defaults where the running-config shows nothing. */
+function withDefaults(i: IfConfig | undefined, name: string, f: Family): IfConfig {
+  const x = { ...(i ?? emptyIf(name)) };
+  if (x.mode === null && f === "c1300") x.mode = "access";
+  if (x.mode === "access" && x.accessVlan === null) x.accessVlan = 1;
+  if (x.mode === "trunk" && x.nativeVlan === null) x.nativeVlan = 1;
+  return x;
+}
+
+export function compareConfig(want: DeviceConfig, have: DeviceConfig): Diff[] {
+  const f = want.family;
+  const out: Diff[] = [];
+  const add = (d: Omit<Diff, "id">) => out.push({ ...d, id: `${d.area}:${d.item}` });
+  const exitL = f === "c1300" ? "exit" : "exit";
+
+  // Global
+  if (want.hostname && want.hostname !== have.hostname)
+    add({ area: "Global", item: "Hostname", intended: want.hostname, actual: show(have.hostname), kind: have.hostname ? "different" : "missing", fix: [`hostname ${want.hostname}`] });
+  if (want.domain && want.domain !== have.domain)
+    add({ area: "Global", item: "Domain name", intended: want.domain, actual: show(have.domain), kind: have.domain ? "different" : "missing", fix: [`ip domain name ${want.domain}`] });
+  const missingDns = want.dns.filter((d) => !have.dns.includes(d));
+  if (missingDns.length)
+    add({ area: "Global", item: "DNS servers", intended: want.dns.join(", "), actual: show(have.dns.join(", ")), kind: have.dns.length ? "different" : "missing", fix: [`ip name-server ${missingDns.join(" ")}`] });
+  const missingNtp = want.ntp.filter((d) => !have.ntp.includes(d));
+  if (missingNtp.length)
+    add({ area: "Global", item: "NTP servers", intended: want.ntp.join(", "), actual: show(have.ntp.join(", ")), kind: have.ntp.length ? "different" : "missing", fix: missingNtp.map((n) => (f === "iosxe" ? `ntp server ${n}` : `sntp server ${n}`)) });
+
+  // VLANs
+  for (const [v, name] of [...want.vlans].sort((a, b) => a[0] - b[0])) {
+    if (!have.vlans.has(v)) {
+      const fix = f === "iosxe" ? [`vlan ${v}`, ...(name ? [` name ${name}`] : []), exitL] : ["vlan database", `vlan ${v}`, "exit", ...(name ? [`interface vlan ${v}`, ` name ${name}`, "exit"] : [])];
+      add({ area: "VLAN", item: `VLAN ${v}`, intended: name ?? "(no name)", actual: "not on the switch", kind: "missing", fix });
+    } else if (name && have.vlans.get(v) !== name) {
+      const fix = f === "iosxe" ? [`vlan ${v}`, ` name ${name}`, exitL] : [`interface vlan ${v}`, ` name ${name}`, "exit"];
+      add({ area: "VLAN", item: `VLAN ${v}`, intended: name, actual: have.vlans.get(v) ?? "(no name)", kind: "different", fix });
+    }
+  }
+  for (const v of [...have.vlans.keys()].sort((a, b) => a - b))
+    if (!want.vlans.has(v))
+      add({
+        area: "VLAN",
+        item: `VLAN ${v}`,
+        intended: "not in the inventory",
+        actual: show(have.vlans.get(v)) === "—" ? "exists" : String(have.vlans.get(v)),
+        kind: "extra",
+        fix: f === "iosxe" ? [`no vlan ${v}`] : ["vlan database", `no vlan ${v}`, "exit"],
+      });
+
+  // SVIs
+  for (const s of [...want.svis.values()].sort((a, b) => a.vlan - b.vlan)) {
+    const h = have.svis.get(s.vlan);
+    if (s.ip && h?.ip !== s.ip) {
+      const head = f === "iosxe" ? `interface Vlan${s.vlan}` : `interface vlan ${s.vlan}`;
+      add({
+        area: "SVI",
+        item: `Vlan${s.vlan} address`,
+        intended: s.ip,
+        actual: show(h?.ip),
+        kind: h?.ip ? "different" : "missing",
+        fix: [head, ` ip address ${ipMask(s.ip)}`, ...(f === "iosxe" ? [" no shutdown"] : []), exitL],
+      });
+    }
+  }
+  if (f === "c1300" && want.svis.size && have.svis.get(1)?.ip)
+    add({ area: "SVI", item: "Vlan1 address", intended: "none (factory DHCP off)", actual: show(have.svis.get(1)?.ip), kind: "extra", fix: ["interface vlan 1", " no ip address dhcp", "exit"] });
+
+  // Ports
+  const ports = [...want.interfaces.values()].sort((a, b) => Number(a.name.startsWith("po")) - Number(b.name.startsWith("po")) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  for (const w of ports) {
+    const h = withDefaults(have.interfaces.get(w.name), w.name, f);
+    const ww = withDefaults(w, w.name, f);
+    const changes: string[] = [];
+    if (ww.mode !== null && ww.mode !== h.mode) changes.push(`mode ${show(h.mode)} → ${ww.mode}`);
+    if (ww.mode === "access" && ww.accessVlan !== h.accessVlan) changes.push(`VLAN ${show(h.accessVlan)} → ${ww.accessVlan}`);
+    if (ww.mode === "trunk") {
+      if (ww.nativeVlan !== h.nativeVlan) changes.push(`native ${show(h.nativeVlan)} → ${ww.nativeVlan}`);
+      if (!sameSet(ww.allowed, h.allowed)) changes.push(`allowed ${h.allowed === null ? "all" : vlanRange(h.allowed) || "none"} → ${ww.allowed === null ? "all" : vlanRange(ww.allowed)}`);
+    }
+    if (ww.description && ww.description !== h.description) changes.push(`description “${show(h.description)}” → “${ww.description}”`);
+    if (ww.shutdown !== h.shutdown) changes.push(ww.shutdown ? "should be shut down" : "is shut down");
+    if (ww.channelGroup !== h.channelGroup && !w.name.startsWith("po")) changes.push(`port-channel ${show(h.channelGroup)} → ${show(ww.channelGroup)}`);
+    if (ww.portfast && !h.portfast) changes.push("PortFast off");
+    if (ww.bpduguard && !h.bpduguard) changes.push("BPDU guard off");
+    if (!changes.length) continue;
+    const fix = [`interface ${ifCommandName(w.name, f)}`, ...ifLines(w, f).map((l) => ` ${l}`)];
+    fix.push(exitL);
+    add({
+      area: "Port",
+      item: w.name,
+      intended: describeIf(ww),
+      actual: have.interfaces.has(w.name) || f === "c1300" ? describeIf(h) : "not configured",
+      kind: have.interfaces.has(w.name) ? "different" : "missing",
+      fix,
+    });
+    out[out.length - 1].actual += ` (${changes.join("; ")})`;
+  }
+
+  // Spanning tree
+  if (want.stpMode && have.stpMode && want.stpMode !== have.stpMode)
+    add({ area: "Spanning tree", item: "Mode", intended: want.stpMode, actual: have.stpMode, kind: "different", fix: [`spanning-tree mode ${want.stpMode}`] });
+  if (want.stpPriority !== null && want.stpPriority !== have.stpPriority)
+    add({
+      area: "Spanning tree",
+      item: "Priority",
+      intended: String(want.stpPriority),
+      actual: have.stpPriority === null ? "default (32768)" : String(have.stpPriority),
+      kind: "different",
+      fix: [f === "iosxe" ? `spanning-tree vlan 1-4094 priority ${want.stpPriority}` : `spanning-tree priority ${want.stpPriority}`],
+    });
+
+  // Routing
+  if (want.ipRouting && !have.ipRouting && f === "iosxe")
+    add({ area: "Routing", item: "IP routing", intended: "on", actual: "off", kind: "missing", fix: ["ip routing"] });
+  if (want.defaultGateway && want.defaultGateway !== have.defaultGateway)
+    add({ area: "Routing", item: "Default gateway", intended: want.defaultGateway, actual: show(have.defaultGateway), kind: have.defaultGateway ? "different" : "missing", fix: [`ip default-gateway ${want.defaultGateway}`] });
+
+  // DHCP (IOS-XE pools)
+  if (f === "iosxe")
+    for (const p of want.dhcpPools)
+      if (p.network && !have.dhcpPools.some((h) => h.network === p.network))
+        add({
+          area: "DHCP",
+          item: `Pool ${p.name}`,
+          intended: `${p.network} via ${p.router ?? "?"}${p.start ? ` (${p.start}–${p.end})` : ""}`,
+          actual: "not on the switch",
+          kind: "missing",
+          fix: [`ip dhcp pool ${p.name}`, ` network ${ipMask(p.network)}`, ...(p.router ? [` default-router ${p.router}`] : []), ...(want.dns.length ? [` dns-server ${want.dns.join(" ")}`] : []), "exit"],
+        });
+
+  return out.sort((a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area));
+}
+
