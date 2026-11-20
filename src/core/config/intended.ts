@@ -146,3 +146,8 @@ export function intendedFor(t: Tables, info: Partial<SiteInfo>, switchName: stri
 
 // ------------------------------------------------------------------ text
 
+const ipMask = (cidr: string) => {
+  const [ip, len] = cidr.split("/");
+  return `${ip} ${lenToMask(Number(len ?? 32))}`;
+};
+
