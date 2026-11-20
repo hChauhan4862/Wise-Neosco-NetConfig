@@ -161,3 +161,14 @@ export function compareConfig(want: DeviceConfig, have: DeviceConfig): Diff[] {
   return out.sort((a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area));
 }
 
+export function describeIf(i: IfConfig): string {
+  const parts: string[] = [];
+  if (i.mode === "access") parts.push(`access ${i.accessVlan ?? 1}`);
+  else if (i.mode === "trunk") parts.push(`trunk native ${i.nativeVlan ?? 1}, allowed ${i.allowed === null ? "all" : vlanRange(i.allowed) || "none"}`);
+  else if (i.mode) parts.push(i.mode);
+  else parts.push("default");
+  if (i.channelGroup) parts.push(`Po${i.channelGroup}`);
+  if (i.shutdown) parts.push("shutdown");
+  return parts.join(", ");
+}
+
