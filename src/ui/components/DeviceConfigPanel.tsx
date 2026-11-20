@@ -423,3 +423,38 @@ export function DeviceConfigPanel({
   );
 }
 
+/** Keep the panel exactly as tall as the visible window below its top edge. */
+function useFillHeight(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const scroller = el.closest(".main-scroll") ?? window;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (getComputedStyle(el).position !== "sticky" || el.offsetParent === null) {
+          el.style.height = "";
+          return;
+        }
+        const top = Math.max(16, el.getBoundingClientRect().top);
+        el.style.height = `${Math.max(360, window.innerHeight - top - 16)}px`;
+      });
+    };
+    fit();
+    scroller.addEventListener("scroll", fit, { passive: true });
+    window.addEventListener("resize", fit);
+    // Also when the page is shown (it stays mounted while hidden) or the layout above changes.
+    const ro = new ResizeObserver(fit);
+    if (el.parentElement) ro.observe(el.parentElement);
+    const main = el.closest(".main-scroll");
+    if (main) ro.observe(main);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [ref]);
+}
+
