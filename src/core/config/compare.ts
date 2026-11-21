@@ -172,3 +172,8 @@ export function describeIf(i: IfConfig): string {
   return parts.join(", ");
 }
 
+/** The commands for the chosen differences, in a safe order (VLANs before ports). */
+export function deltaCommands(diffs: Diff[]): string[] {
+  return mergeBlocks([...diffs].sort((a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area)).flatMap((d) => d.fix));
+}
+
