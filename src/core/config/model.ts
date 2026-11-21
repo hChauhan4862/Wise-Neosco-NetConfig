@@ -108,3 +108,42 @@ const PREFIXES: [RegExp, string][] = [
   [/^(vlan|vl)$/i, "vlan"],
 ];
 
+/** Any Cisco interface name → short form: "TenGigabitEthernet1/0/1" → "te1/0/1", "Port-channel 1" → "po1". */
+export function shortIf(name: string): string | null {
+  const m = /^([a-z-]+?)\s*(\d+(?:\/\d+)*)$/i.exec(name.trim());
+  if (!m) return null;
+  const p = PREFIXES.find(([re]) => re.test(m[1]));
+  return p ? `${p[1]}${m[2]}` : null;
+}
+
+const LONG: Record<string, string> = {
+  gi: "GigabitEthernet",
+  te: "TenGigabitEthernet",
+  twe: "TwentyFiveGigE",
+  fa: "FastEthernet",
+  fo: "FortyGigabitEthernet",
+  hu: "HundredGigE",
+  po: "Port-channel",
+};
+
+/** The name to type after `interface` on this family. */
+export function ifCommandName(short: string, family: Family): string {
+  const m = /^([a-z]+)(.*)$/.exec(short)!;
+  if (m[1] === "po") return family === "c1300" ? `port-channel ${m[2]}` : `Port-channel${m[2]}`;
+  if (family === "c1300") return short;
+  return `${LONG[m[1]] ?? m[1]}${m[2]}`;
+}
+
+/** "10,20,30-32" → [10,20,30,31,32]. */
+export function vlanIds(s: string | null | undefined): number[] {
+  const out = new Set<number>();
+  for (const part of String(s ?? "").replace(/\s/g, "").split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let v = a; v <= b && v <= 4094; v++) out.add(v);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
