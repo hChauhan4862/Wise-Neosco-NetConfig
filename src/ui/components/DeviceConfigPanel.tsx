@@ -458,3 +458,58 @@ function useFillHeight(ref: React.RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
+/** The complete script that will be sent, scrollable, with line numbers. */
+function ApplyDialog({
+  cmds,
+  changes,
+  host,
+  onCancel,
+  onApply,
+  onDownload,
+}: {
+  cmds: string[];
+  changes: number;
+  host: string;
+  onCancel: () => void;
+  onApply: () => void;
+  onDownload: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(cmds.join("\n") + "\n");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+  return createPortal(
+    <div className="modal-back dialog-back" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="modal card apply-dialog" role="dialog" aria-labelledby="apply-title" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+        <h3 id="apply-title">Apply {changes} change{changes === 1 ? "" : "s"} to {host}</h3>
+        <p className="muted small">
+          All {cmds.length} lines below are sent in this order, one at a time. The app stops at the first line the switch rejects; after the last line it saves
+          (copy running-config startup-config).
+        </p>
+        <ol className="script">
+          {cmds.map((c, i) => (
+            <li key={i} className={/^\s/.test(c) ? "in" : c === "exit" ? "exit" : ""}>
+              {c}
+            </li>
+          ))}
+        </ol>
+        <div className="actions">
+          <button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
+          <button onClick={onDownload}>Download</button>
+          <span className="grow" />
+          <button onClick={onCancel}>Cancel</button>
+          <button className="primary" onClick={onApply} autoFocus>
+            Apply and save
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
