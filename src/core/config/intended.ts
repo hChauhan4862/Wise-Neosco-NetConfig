@@ -151,3 +151,31 @@ const ipMask = (cidr: string) => {
   return `${ip} ${lenToMask(Number(len ?? 32))}`;
 };
 
+/** Interface body lines (without the `interface` line). */
+export function ifLines(ifc: IfConfig, family: Family): string[] {
+  const out: string[] = [];
+  if (ifc.description) out.push(`description ${quoteIfNeeded(ifc.description, family)}`);
+  if (ifc.mode === "access") {
+    out.push("switchport mode access");
+    if (ifc.accessVlan) out.push(`switchport access vlan ${ifc.accessVlan}`);
+  } else if (ifc.mode === "trunk") {
+    out.push("switchport mode trunk");
+    if (ifc.nativeVlan) out.push(`switchport trunk native vlan ${ifc.nativeVlan}`);
+    const allowed = ifc.allowed;
+    if (family === "iosxe") {
+      if (allowed) out.push(`switchport trunk allowed vlan ${vlanRange(allowed) || "none"}`);
+      if (!ifc.name.startsWith("po")) out.push("switchport nonegotiate");
+    } else if (allowed === null) out.push("switchport trunk allowed vlan all");
+    else {
+      // A C1300 trunk allows all VLANs by default: clear the list, then add the planned ones.
+      out.push("switchport trunk allowed vlan none");
+      if (allowed.length) out.push(`switchport trunk allowed vlan add ${vlanRange(allowed)}`);
+    }
+  } else if (ifc.mode === "routed") out.push("no switchport");
+  if (ifc.channelGroup) out.push(`channel-group ${ifc.channelGroup} mode ${family === "iosxe" ? "active" : "auto"}`);
+  if (ifc.portfast) out.push(family === "iosxe" && ifc.mode === "trunk" ? "spanning-tree portfast trunk" : "spanning-tree portfast");
+  if (ifc.bpduguard) out.push("spanning-tree bpduguard enable");
+  out.push(ifc.shutdown ? "shutdown" : "no shutdown");
+  return out;
+}
+
