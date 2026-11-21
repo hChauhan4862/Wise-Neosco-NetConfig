@@ -136,3 +136,12 @@ function unquote(s: string): string {
   return s.trim().replace(/^"(.*)"$/, "$1");
 }
 
+/** Model, serial and version from `show version` / `show inventory`. */
+export function parseIdentity(version: string, inventory = ""): { model: string | null; serial: string | null; version: string | null } {
+  const pick = (re: RegExp, s: string) => re.exec(s)?.[1]?.trim() ?? null;
+  return {
+    model: pick(/Model Number\s*:\s*(\S+)/i, version) ?? pick(/PID:\s*(\S+)/, inventory) ?? pick(/^cisco (C\d\S+)/im, version),
+    serial: pick(/System Serial Number\s*:\s*(\S+)/i, version) ?? pick(/SN:\s*(\S+)/, inventory) ?? pick(/Serial Number\s*:\s*(\S+)/i, version),
+    version: pick(/Cisco IOS XE Software, Version (\S+)/, version) ?? pick(/^\s*(?:SW )?version\s*:?\s*(\S+)/im, version) ?? pick(/Version (\S+?),/, version),
+  };
+}
