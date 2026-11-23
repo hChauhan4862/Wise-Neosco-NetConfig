@@ -144,3 +144,82 @@ describe("running-config parser", () => {
   });
 });
 
+describe("intended config and comparison", () => {
+  const site = sampleSite();
+  const info = { ...site.info, domain: "plant.local", dns: "10.20.10.53" };
+
+  it("builds the intended config from the inventory", () => {
+    const i = intendedFor(site.tables, info, "CORE-L3")!;
+    expect(i.config.family).toBe("c1300");
+    expect([...i.config.vlans.keys()]).toEqual(expect.arrayContaining([10, 20, 30, 50]));
+    // CORE-L3 is the gateway of all VLANs: SVIs, no default gateway.
+    expect(i.config.svis.get(20)?.ip).toBe("10.20.20.1/24");
+    expect(i.config.ipRouting).toBe(true);
+    expect(i.config.stpPriority).toBe(4096);
+    expect(i.config.interfaces.get("te1/0/13")).toMatchObject({ mode: "trunk", allowed: [10, 20, 30, 50], nativeVlan: 1 });
+    expect(i.notes.join("\n")).toMatch(/Policy DEFAULT-ROUTE/);
+    const text = configText(i.config, i.notes);
+    expect(text).toContain("hostname CORE-L3");
+    expect(text).toContain("vlan database\nvlan 10,20,30,50\nexit");
+    expect(text).toContain("interface te1/0/13\n description \"Uplink ACCESS-1\"\n switchport mode trunk");
+    expect(text).toContain(" switchport trunk allowed vlan none\n switchport trunk allowed vlan add 10,20,30,50");
+    expect(text).toContain("spanning-tree priority 4096");
+    // An access switch: management SVI + default gateway, access ports with PortFast/BPDU guard.
+    const a = intendedFor(site.tables, info, "ACCESS-1")!;
+    expect(a.config.defaultGateway).toBe("10.20.10.1");
+    expect(a.config.svis.get(10)?.ip).toBe("10.20.10.11/24");
+    expect(a.config.interfaces.get("gi1/0/1")).toMatchObject({ mode: "access", accessVlan: 20, portfast: true, bpduguard: true });
+  });
+
+  it("lists differences with fix commands, and applies them on a switch", async () => {
+    const i = intendedFor(site.tables, info, "CORE-L3")!;
+    const have = parseRunningConfig(C1300);
+    const diffs = compareConfig(i.config, have);
+    const by = (item: string) => diffs.find((d) => d.item === item);
+    expect(by("Hostname")).toBeUndefined();
+    expect(by("VLAN 30")).toMatchObject({ kind: "missing" });
+    expect(by("VLAN 20")).toMatchObject({ kind: "different", intended: "OFFICE", actual: "WRONG-NAME" });
+    expect(by("VLAN 99")).toMatchObject({ kind: "extra" });
+    // The trunk list is cleared first, then the planned VLANs are added (VLAN 99 goes away).
+    expect(by("te1/0/13")!.fix).toEqual(expect.arrayContaining([" switchport trunk allowed vlan none", " switchport trunk allowed vlan add 10,20,30,50"]));
+    expect(by("Priority")).toMatchObject({ intended: "4096", actual: "8192" });
+    expect(by("Domain name")).toMatchObject({ kind: "missing" });
+    // Apply everything except removing the extra VLAN.
+    const cmds = deltaCommands(diffs.filter((d) => d.kind !== "extra"));
+    expect(cmds.indexOf("vlan database")).toBeLessThan(cmds.indexOf("interface te1/0/13"));
+    const sim = new SimSwitch({ hostname: "CORE-L3", users: { admin: "Adm1n#Pass" }, running: C1300 });
+    const s = new CliSession(sim);
+    await s.login({ login: { name: "A", username: "admin", password: "Adm1n#Pass" }, reset: null });
+    const cfg = await s.readConfig();
+    expect(parseRunningConfig(cfg.running).hostname).toBe("CORE-L3");
+    await s.configure(cmds);
+    expect(sim.applied).toContain("spanning-tree priority 4096");
+    expect(sim.applied).toContain("switchport trunk allowed vlan none");
+    expect(sim.applied).not.toContain("no vlan 99");
+  }, 60_000);
+
+  it("stops at the first line the switch rejects", async () => {
+    const sim = new SimSwitch({ hostname: "SW", users: { admin: "Adm1n#Pass" } });
+    const s = new CliSession(sim);
+    await s.login({ login: { name: "A", username: "admin", password: "Adm1n#Pass" }, reset: null });
+    await expect(s.configure(["hostname SW", "bogus command", "hostname NEVER"])).rejects.toThrow(/rejected line 2 “bogus command”/);
+    expect(sim.applied).toEqual(["hostname SW"]);
+  });
+
+  it("generates IOS-XE syntax for a C9300X", () => {
+    const t = sampleSite().tables;
+    t.models.push({ model: "C9300X-24Y", kind: "Switch", vendor: "Cisco", ports: "twe1/0/1-24 sfp" });
+    t.switches[0] = { ...t.switches[0], model: "C9300X-24Y" };
+    t.ports = t.ports.map((p) => (p.switch === "CORE-L3" ? { ...p, port: String(p.port).replace("te", "twe") } : p));
+    const i = intendedFor(t, info, "CORE-L3")!;
+    const text = configText(i.config);
+    expect(i.config.family).toBe("iosxe");
+    expect(text).toContain("vlan 20\n name OFFICE\n!");
+    expect(text).toContain("interface TwentyFiveGigE1/0/13");
+    expect(text).toContain(" switchport trunk allowed vlan 10,20,30,50");
+    expect(text).toContain("spanning-tree vlan 1-4094 priority 4096");
+    expect(text).toContain("ip dhcp excluded-address 10.20.20.1 10.20.20.99");
+    expect(text).toContain("ip dhcp pool OFFICE");
+  });
+});
+
