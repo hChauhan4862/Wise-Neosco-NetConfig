@@ -226,3 +226,16 @@ export function mergeBlocks(lines: string[]): string[] {
   return out;
 }
 
+export interface Summary {
+  hostname: string | null;
+  vlans: number;
+  svis: string[];
+  ports: number;
+  trunks: number;
+  access: number;
+  shutdown: number;
+  lags: number[];
+  gateway: string | null;
+  stp: string;
+}
+
