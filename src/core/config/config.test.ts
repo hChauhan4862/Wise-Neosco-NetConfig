@@ -103,3 +103,44 @@ describe("interface names and VLAN lists", () => {
   });
 });
 
+describe("running-config parser", () => {
+  it("reads a Catalyst 1300 config", () => {
+    expect(detectFamily(C1300)).toBe("c1300");
+    const c = parseRunningConfig(C1300);
+    expect(c.hostname).toBe("CORE-L3");
+    expect([...c.vlans.keys()]).toEqual([10, 20, 50, 99]);
+    expect(c.vlans.get(10)).toBe("MGMT");
+    expect(c.svis.get(10)?.ip).toBe("10.20.10.1/24");
+    expect(c.svis.has(1)).toBe(false);
+    expect(c.interfaces.get("te1/0/13")).toMatchObject({ mode: "trunk", allowed: [10, 20, 99], description: "Uplink ACCESS-1" });
+    // A C1300 trunk without "allowed vlan" lines carries all VLANs (real C1300-24T-4X).
+    expect(c.interfaces.get("te1/0/14")?.allowed).toBeNull();
+    expect(c.stpPriority).toBe(8192);
+    expect(c.defaultGateway).toBe("10.20.10.254");
+    expect(c.users).toEqual(["hs"]);
+  });
+
+  it("reads an IOS-XE config", () => {
+    expect(detectFamily(IOSXE)).toBe("iosxe");
+    const c = parseRunningConfig(IOSXE);
+    expect(c.hostname).toBe("OA-L3");
+    expect(c.domain).toBe("haengsung.local");
+    expect(c.ipRouting).toBe(true);
+    expect(c.vlans.get(10)).toBe("OA_SERVER_ROOM");
+    expect(c.vlans.get(11)).toBeNull();
+    expect(c.interfaces.get("twe1/0/2")?.allowed).toEqual([10, 11, 12, 52, 200]);
+    expect(c.interfaces.get("twe1/0/3")).toMatchObject({ mode: "access", accessVlan: 11, shutdown: true });
+    expect(c.stpPriority).toBe(4096);
+    expect(c.dhcpPools[0]).toMatchObject({ name: "WIFI", network: "10.5.12.0/24", router: "10.5.12.1" });
+  });
+
+  it("reads identity", () => {
+    expect(parseIdentity("", "NAME: \"1\"  DESCR: \"C1300\"\nPID: C1300-24XTS  VID: V01  SN: PSZ123\n")).toMatchObject({ model: "C1300-24XTS", serial: "PSZ123" });
+    expect(parseIdentity("Cisco IOS XE Software, Version 17.09.04a\nModel Number : C9300X-24Y\nSystem Serial Number : FOC1\n")).toMatchObject({
+      model: "C9300X-24Y",
+      serial: "FOC1",
+      version: "17.09.04a",
+    });
+  });
+});
+
