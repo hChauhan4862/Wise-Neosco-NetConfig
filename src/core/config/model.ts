@@ -147,3 +147,27 @@ export function vlanIds(s: string | null | undefined): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
+/** [10,11,12,20] → "10-12,20". */
+export function vlanRange(ids: number[]): string {
+  const s = [...new Set(ids)].sort((a, b) => a - b);
+  const out: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    let j = i;
+    while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+    out.push(j > i ? `${s[i]}-${s[j]}` : `${s[i]}`);
+    i = j;
+  }
+  return out.join(",");
+}
+
+export function maskToLen(mask: string): number | null {
+  const parts = mask.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((p) => !(p >= 0 && p <= 255))) return null;
+  const bits = parts.map((p) => p.toString(2).padStart(8, "0")).join("");
+  return /^1*0*$/.test(bits) ? bits.indexOf("0") < 0 ? 32 : bits.indexOf("0") : null;
+}
+
+export function lenToMask(len: number): string {
+  const n = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0;
+  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+}
