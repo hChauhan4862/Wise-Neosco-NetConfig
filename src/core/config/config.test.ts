@@ -223,3 +223,36 @@ describe("intended config and comparison", () => {
   });
 });
 
+// Real Catalyst 1300 output (C1300-24T-4X, firmware 4.1.7.24), password hash removed.
+const REAL_RUN = `config-file-header
+switch45d728
+v4.1.7.24 / RLSB4.1.8_951_524_002
+CLI v1.0
+file SSD indicator encrypted
+@
+ssd-control-start
+ssd config
+ssd file passphrase control unrestricted
+no ssd file integrity control
+ssd-control-end cb0a3fdb1f3a1af4e4430033719968c0
+!
+!
+unit-type-control-start
+unit-type unit 1 network gi uplink te
+unit-type unit 2 network gi uplink te
+unit-type-control-end
+!
+voice vlan oui-table add 0001e3 Siemens_AG_phone
+voice vlan oui-table add 00036b Cisco_phone
+bonjour interface range vlan 1
+hostname switch45d728
+username hs password encrypted REDACTED privilege 15
+!`;
+const REAL_VERSION = `Active-image: flash://system/images/image_4.1.7.24.bin
+  Version: 4.1.7.24
+  MD5 Digest: fac373003a28d93a9c90fa9f3157cdb2
+  Date: 27-Aug-2025`;
+const REAL_INVENTORY = `
+NAME: "1"  DESCR: "Catalyst 1300 Series Managed Switch, 24-port GE, 4x10G SFP+ (C1300-24T-4X)"
+PID: C1300-24T-4X  VID:  V02  SN: DT33018056U  `;
+
