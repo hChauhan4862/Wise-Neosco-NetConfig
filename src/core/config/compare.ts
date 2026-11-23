@@ -177,3 +177,52 @@ export function deltaCommands(diffs: Diff[]): string[] {
   return mergeBlocks([...diffs].sort((a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area)).flatMap((d) => d.fix));
 }
 
+/**
+ * One block per context: all "vlan database" VLANs in one list, and the lines for
+ * the same interface (e.g. its name and its IP address) under one header.
+ * Blocks keep the position where they first appear.
+ */
+export function mergeBlocks(lines: string[]): string[] {
+  type Block = { head: string | null; body: string[] };
+  const blocks: Block[] = [];
+  const byHead = new Map<string, Block>();
+  let cur: Block | null = null;
+  const isOpener = (l: string) => /^(interface |vlan database$|vlan \d+$|ip dhcp pool )/.test(l);
+  for (const raw of lines) {
+    const l = raw.replace(/\s+$/, "");
+    if (cur && cur.head === "vlan database") {
+      if (l === "exit") cur = null;
+      else cur.body.push(l.trim());
+      continue;
+    }
+    if (cur && /^\s/.test(l)) {
+      if (!cur.body.includes(l)) cur.body.push(l);
+      continue;
+    }
+    if (cur && (l === "exit" || l === "!")) {
+      cur = null;
+      continue;
+    }
+    cur = null;
+    if (isOpener(l)) {
+      let b = byHead.get(l);
+      if (!b) {
+        b = { head: l, body: [] };
+        byHead.set(l, b);
+        blocks.push(b);
+      }
+      cur = b;
+    } else blocks.push({ head: null, body: [l] });
+  }
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (b.head === null) out.push(...b.body);
+    else if (b.head === "vlan database") {
+      const add = b.body.filter((x) => /^vlan [\d,-]+$/.test(x)).flatMap((x) => x.slice(5).split(","));
+      const other = b.body.filter((x) => !/^vlan [\d,-]+$/.test(x));
+      out.push("vlan database", ...(add.length ? [`vlan ${add.join(",")}`] : []), ...other, "exit");
+    } else out.push(b.head, ...b.body, "exit");
+  }
+  return out;
+}
+
