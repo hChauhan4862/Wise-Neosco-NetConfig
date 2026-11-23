@@ -183,3 +183,5 @@ function quoteIfNeeded(s: string, family: Family) {
   return family === "c1300" && /\s/.test(s) ? `"${s}"` : s;
 }
 
+const portOrder = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
