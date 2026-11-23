@@ -185,3 +185,59 @@ function quoteIfNeeded(s: string, family: Family) {
 
 const portOrder = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
+/** The complete configuration as CLI commands (configure-terminal mode). */
+export function configText(cfg: DeviceConfig, notes: string[] = []): string {
+  const f = cfg.family;
+  const L: string[] = [];
+  const block = (head: string, body: string[]) => {
+    L.push(head, ...body.map((b) => ` ${b}`), f === "c1300" ? "exit" : "!");
+  };
+  L.push(`! ${f === "iosxe" ? "Catalyst 9300X (IOS-XE)" : "Catalyst 1300"} configuration for ${cfg.hostname}, generated from the inventory.`);
+  L.push("! Review before applying. Lines starting with ! are notes.");
+  for (const n of notes) L.push(`! NOTE: ${n}`);
+  L.push("!", `hostname ${cfg.hostname}`);
+  if (cfg.domain) L.push(f === "iosxe" ? `ip domain name ${cfg.domain}` : `ip domain name ${cfg.domain}`);
+  if (f === "iosxe") L.push("no ip domain lookup", "vtp mode transparent");
+  if (cfg.dns.length) L.push(`ip name-server ${cfg.dns.join(" ")}`);
+  for (const n of cfg.ntp) L.push(f === "iosxe" ? `ntp server ${n}` : `sntp server ${n}`);
+  if (cfg.ipRouting) L.push("ip routing");
+  L.push(`spanning-tree mode ${cfg.stpMode ?? (f === "iosxe" ? "rapid-pvst" : "rstp")}`);
+  if (cfg.stpPriority !== null) L.push(f === "iosxe" ? `spanning-tree vlan 1-4094 priority ${cfg.stpPriority}` : `spanning-tree priority ${cfg.stpPriority}`);
+  L.push("!");
+  const vlans = [...cfg.vlans.keys()].sort((a, b) => a - b);
+  if (vlans.length) {
+    if (f === "iosxe") for (const v of vlans) block(`vlan ${v}`, cfg.vlans.get(v) ? [`name ${cfg.vlans.get(v)}`] : []);
+    else {
+      L.push("vlan database", `vlan ${vlanRange(vlans)}`, "exit");
+      for (const v of vlans) if (cfg.vlans.get(v) && !cfg.svis.has(v)) block(`interface vlan ${v}`, [`name ${cfg.vlans.get(v)}`]);
+    }
+  }
+  for (const s of [...cfg.svis.values()].sort((a, b) => a.vlan - b.vlan)) {
+    const body: string[] = [];
+    if (f === "c1300" && cfg.vlans.get(s.vlan)) body.push(`name ${cfg.vlans.get(s.vlan)}`);
+    if (s.ip) body.push(`ip address ${ipMask(s.ip)}`);
+    if (f === "iosxe") body.push("no shutdown");
+    block(f === "iosxe" ? `interface Vlan${s.vlan}` : `interface vlan ${s.vlan}`, body);
+  }
+  if (f === "c1300" && cfg.svis.size) block("interface vlan 1", ["no ip address dhcp"]);
+  const ifs = [...cfg.interfaces.values()].sort((a, b) => Number(a.name.startsWith("po")) - Number(b.name.startsWith("po")) || portOrder(a.name, b.name));
+  for (const ifc of ifs) block(`interface ${ifCommandName(ifc.name, f)}`, ifLines(ifc, f));
+  if (cfg.defaultGateway) L.push(`ip default-gateway ${cfg.defaultGateway}`);
+  for (const r of cfg.routes) L.push(`ip route ${ipMask(r.prefix)} ${r.nextHop}`);
+  for (const p of cfg.dhcpPools) {
+    if (f === "iosxe" && p.network && p.start && p.end) {
+      // Hand out only start–end: exclude the rest of the subnet.
+      const c = parseCidr(p.network)!;
+      const first = c.network + 1;
+      const last = c.network + 2 ** (32 - c.prefix) - 2;
+      const s0 = ipToInt(p.start)!;
+      const e0 = ipToInt(p.end)!;
+      if (s0 > first) L.push(`ip dhcp excluded-address ${intToIp(first)} ${intToIp(s0 - 1)}`);
+      if (e0 < last) L.push(`ip dhcp excluded-address ${intToIp(e0 + 1)} ${intToIp(last)}`);
+    }
+    if (f === "iosxe" && p.network) block(`ip dhcp pool ${p.name}`, [`network ${ipMask(p.network)}`, ...(p.router ? [`default-router ${p.router}`] : []), ...(cfg.dns.length ? [`dns-server ${cfg.dns.join(" ")}`] : [])]);
+    else L.push(`! DHCP pool ${p.name} ${p.network ?? ""}: set up by hand (C1300 DHCP server syntax differs by firmware)`);
+  }
+  L.push("end");
+  return L.join("\n") + "\n";
+}
