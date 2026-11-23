@@ -179,3 +179,7 @@ export function ifLines(ifc: IfConfig, family: Family): string[] {
   return out;
 }
 
+function quoteIfNeeded(s: string, family: Family) {
+  return family === "c1300" && /\s/.test(s) ? `"${s}"` : s;
+}
+
