@@ -239,3 +239,19 @@ export interface Summary {
   stp: string;
 }
 
+export function summarize(c: DeviceConfig): Summary {
+  const ifs = [...c.interfaces.values()].filter((i) => !i.name.startsWith("po"));
+  return {
+    hostname: c.hostname,
+    vlans: c.vlans.size,
+    svis: [...c.svis.values()].filter((s) => s.ip).map((s) => `Vlan${s.vlan} ${s.ip}`),
+    ports: ifs.length,
+    trunks: ifs.filter((i) => i.mode === "trunk").length,
+    access: ifs.filter((i) => i.mode === "access").length,
+    shutdown: ifs.filter((i) => i.shutdown).length,
+    lags: [...new Set(ifs.map((i) => i.channelGroup).filter((x): x is number => x !== null))],
+    gateway: c.defaultGateway,
+    stp: `${c.stpMode ?? "default"}${c.stpPriority !== null ? `, priority ${c.stpPriority}` : ""}`,
+  };
+}
+
