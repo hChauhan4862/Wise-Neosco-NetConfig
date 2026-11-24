@@ -307,3 +307,45 @@ describe("merged commands", () => {
   });
 });
 
+describe("real C1300 config with ports (structure from a C1300-24T-4X, names and IPs replaced)", () => {
+  const REAL = `config-file-header
+ACCESS-1
+v4.1.7.24 / RLSB4.1.8_951_524_002
+CLI v1.0
+@
+!
+vlan database
+vlan 10,20,30
+exit
+hostname ACCESS-1
+!
+interface vlan 10
+ name MGMT
+ ip address 10.20.10.11 255.255.255.0
+!
+interface GigabitEthernet1/0/1
+ description Office PC
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ switchport access vlan 20
+!
+interface TenGigabitEthernet1/0/1
+ description Uplink CORE-L3
+ switchport mode trunk
+!
+exit
+ip default-gateway 10.20.10.1`;
+
+  it("reads access ports without a mode line and trunks without a VLAN list", () => {
+    const c = parseRunningConfig(REAL);
+    // No "switchport mode access" is shown: access is the default.
+    expect(c.interfaces.get("gi1/0/1")).toMatchObject({ mode: null, accessVlan: 20, portfast: true, bpduguard: true, description: "Office PC" });
+    // No allowed list on the trunk: all VLANs.
+    expect(c.interfaces.get("te1/0/1")).toMatchObject({ mode: "trunk", allowed: null });
+    const i = intendedFor(sampleSite().tables, sampleSite().info, "ACCESS-1")!;
+    const d = compareConfig(i.config, c);
+    // gi1/0/1 matches (default mode = access); the trunk needs its VLAN list.
+    expect(d.find((x) => x.item === "gi1/0/1")).toBeUndefined();
+    expect(d.find((x) => x.item === "te1/0/1")?.actual).toMatch(/allowed all → 10,20,30,50/);
+  });
+});
