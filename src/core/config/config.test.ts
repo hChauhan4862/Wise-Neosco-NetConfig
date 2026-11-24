@@ -285,3 +285,25 @@ describe("real Catalyst 1300 output", () => {
   });
 });
 
+describe("merged commands", () => {
+  it("puts all new VLANs in one vlan database block and merges blocks of one interface", async () => {
+    const { mergeBlocks } = await import("./compare");
+    const out = mergeBlocks([
+      "hostname B2-OA-SW",
+      "vlan database", "vlan 11", "exit",
+      "interface vlan 11", " name OA_HEAD_OFFICE", "exit",
+      "vlan database", "vlan 200", "exit",
+      "interface vlan 200", " name OA_MGMT", "exit",
+      "interface vlan 200", " ip address 10.5.200.22 255.255.255.0", "exit",
+      "spanning-tree priority 4096",
+    ]);
+    expect(out).toEqual([
+      "hostname B2-OA-SW",
+      "vlan database", "vlan 11,200", "exit",
+      "interface vlan 11", " name OA_HEAD_OFFICE", "exit",
+      "interface vlan 200", " name OA_MGMT", " ip address 10.5.200.22 255.255.255.0", "exit",
+      "spanning-tree priority 4096",
+    ]);
+  });
+});
+
