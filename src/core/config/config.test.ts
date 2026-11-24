@@ -256,3 +256,32 @@ const REAL_INVENTORY = `
 NAME: "1"  DESCR: "Catalyst 1300 Series Managed Switch, 24-port GE, 4x10G SFP+ (C1300-24T-4X)"
 PID: C1300-24T-4X  VID:  V02  SN: DT33018056U  `;
 
+describe("real Catalyst 1300 output", () => {
+  it("parses a factory-fresh C1300 and refuses to configure it as a C9300X", async () => {
+    const { checkIdentity } = await import("./compare");
+    const cfg = parseRunningConfig(REAL_RUN);
+    expect(cfg.family).toBe("c1300");
+    expect(cfg.hostname).toBe("switch45d728");
+    expect(cfg.users).toEqual(["hs"]);
+    expect(cfg.vlans.size).toBe(0);
+    const id = parseIdentity(REAL_VERSION, REAL_INVENTORY);
+    expect(id).toEqual({ model: "C1300-24T-4X", serial: "DT33018056U", version: "4.1.7.24" });
+    const inventory = [
+      { name: "OA-L3", model: "C9300X-24Y-E" },
+      { name: "B1-OA-SW", model: "C1300-24T-4X" },
+      { name: "B2-OA-SW", model: "C1300-24T-4X" },
+    ];
+    // Picked OA-L3 by mistake (what happened on the real switch): blocked.
+    const wrong = checkIdentity(inventory[0], cfg, id, inventory, "iosxe");
+    expect(wrong.ok).toBe(false);
+    expect(wrong.problems.join(" ")).toMatch(/This switch is a C1300-24T-4X, but OA-L3 in the inventory is a C9300X-24Y-E/);
+    expect(wrong.problems.join(" ")).toMatch(/uses Catalyst 1300 commands/);
+    expect(wrong.candidates).toEqual(["B1-OA-SW", "B2-OA-SW"]);
+    // The right model: allowed; the factory hostname gives no warning.
+    const right = checkIdentity(inventory[1], cfg, id, inventory, "c1300");
+    expect(right).toMatchObject({ ok: true, warnings: [] });
+    // A recorded serial that differs: blocked.
+    expect(checkIdentity({ ...inventory[1], serial: "OTHER123" }, cfg, id, inventory, "c1300").ok).toBe(false);
+  });
+});
+
