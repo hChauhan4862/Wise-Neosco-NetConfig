@@ -257,3 +257,21 @@ export function summarize(c: DeviceConfig): Summary {
 
 export type { Family };
 
+// ------------------------------------------------------------------ identity
+
+export const sameModel = (a: string, b: string) => {
+  const x = a.trim().toUpperCase();
+  const y = b.trim().toUpperCase();
+  // Licence suffixes: C9300X-24Y-E is a C9300X-24Y.
+  return x === y || x.startsWith(`${y}-`) || y.startsWith(`${x}-`);
+};
+
+export interface IdentityCheck {
+  /** False = this is not the inventory switch: never apply. */
+  ok: boolean;
+  problems: string[];
+  warnings: string[];
+  /** Inventory switches with the model the switch reports. */
+  candidates: string[];
+}
+
