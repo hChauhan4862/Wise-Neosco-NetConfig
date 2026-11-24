@@ -255,3 +255,5 @@ export function summarize(c: DeviceConfig): Summary {
   };
 }
 
+export type { Family };
+
