@@ -35,3 +35,40 @@ export interface LNode {
   summary: { type: string; count: number }[];
 }
 
+export interface LCard {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  core: boolean;
+}
+
+export interface LEdge {
+  id: string;
+  link: GraphLink;
+  a: string;
+  b: string;
+  /** SVG path. */
+  d: string;
+  /** Colour group (a core switch id) or null for core-to-core links. */
+  root: string | null;
+  fiber: boolean;
+  /** Label anchor points near each end. */
+  la: { x: number; y: number; text: string; vertical?: boolean };
+  lb: { x: number; y: number; text: string; vertical?: boolean };
+}
+
+export interface Layout {
+  nodes: LNode[];
+  cards: LCard[];
+  edges: LEdge[];
+  width: number;
+  height: number;
+  /** Core switch ids in colour order. */
+  roots: string[];
+}
+
+const FIBER = /\b(fib(er|re)|sfp\+?|lr|lx|lh|sx|zx|sm|mm|dac|optic(al)?)\b/i;
+const ROLE_RANK: Record<string, number> = { "Core L3": 0, Distribution: 1, Access: 2, Field: 3, Other: 4 };
+
