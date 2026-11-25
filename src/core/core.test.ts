@@ -235,3 +235,63 @@ describe("lists, models and peer links", () => {
   });
 });
 
+describe("topology layout", () => {
+  it("puts cores in a band, other locations below, and follows rings in order", async () => {
+    const { layoutTopology } = await import("./topoLayout");
+    const t = sampleSite().tables;
+    // A ring of three field switches hanging off CORE-L3 at both ends.
+    t.locations.push({ name: "Field", building: null, notes: null });
+    for (const n of ["FLD-03", "FLD-01", "FLD-02"]) t.switches.push({ name: n, role: "Field", model: "C1300-8FP-2G", location: "Field" });
+    const link = (a: string, ap: string, b: string, bp: string) =>
+      t.ports.push({ switch: a, port: ap, peerSwitch: b, peerPort: bp }, { switch: b, port: bp, peerSwitch: a, peerPort: ap });
+    link("CORE-L3", "te1/0/15", "FLD-01", "gi1/0/9");
+    link("FLD-01", "gi1/0/10", "FLD-02", "gi1/0/9");
+    link("FLD-02", "gi1/0/10", "FLD-03", "gi1/0/9");
+    link("FLD-03", "gi1/0/10", "CORE-L3", "te1/0/16");
+    const l = layoutTopology(t);
+    const core = l.nodes.find((n) => n.id === "core-l3")!;
+    expect(core.core).toBe(true);
+    expect(l.nodes.filter((n) => n.id !== "core-l3").every((n) => n.y > core.y)).toBe(true);
+    const field = l.nodes.filter((n) => n.id.startsWith("fld")).sort((a, b) => a.y - b.y).map((n) => n.id);
+    expect(field).toEqual(["fld-01", "fld-02", "fld-03"]);
+    expect(l.edges.length).toBe(6);
+    expect(l.edges.every((e) => !/NaN|undefined/.test(e.d))).toBe(true);
+    expect(l.roots).toEqual(["core-l3"]);
+  });
+
+  it("wraps locations into rows for a narrow view; links to lower rows run between the cards", async () => {
+    const { layoutTopology } = await import("./topoLayout");
+    const t = sampleSite().tables;
+    for (let i = 1; i <= 8; i++) {
+      t.locations.push({ name: `Rack ${i}`, building: null, notes: null });
+      t.switches.push({ name: `FLD-${i}`, role: "Field", model: "C1300-8FP-2G", location: `Rack ${i}` });
+      t.ports.push({ switch: "CORE-L3", port: `gi1/0/${i}`, peerSwitch: `FLD-${i}`, peerPort: "gi1/0/9" }, { switch: `FLD-${i}`, port: "gi1/0/9", peerSwitch: "CORE-L3", peerPort: `gi1/0/${i}` });
+    }
+    const wide = layoutTopology(t);
+    const square = layoutTopology(t, { aspect: 1 });
+    const rows = (l: typeof wide) => new Set(l.cards.filter((c) => !c.core).map((c) => c.y)).size;
+    expect(rows(wide)).toBe(1);
+    expect(rows(square)).toBeGreaterThan(1);
+    expect(square.width).toBeLessThan(wide.width);
+    // Vertical segments of every link stay outside every card it does not start or end in.
+    for (const e of square.edges) {
+      const ends = new Set([square.nodes.find((n) => n.id === e.a)!.card, square.nodes.find((n) => n.id === e.b)!.card]);
+      const pts = [...e.d.matchAll(/([MHV])([-\d.]+)(?:,([-\d.]+))?/g)];
+      let x = 0;
+      let y = 0;
+      for (const [, c, a, b] of pts) {
+        const py = y;
+        if (c === "M") [x, y] = [Number(a), Number(b)];
+        if (c === "H") x = Number(a);
+        if (c === "V") y = Number(a);
+        if (c !== "V") continue;
+        square.cards.forEach((card, i) => {
+          if (ends.has(i)) return;
+          const inside = x > card.x && x < card.x + card.w && Math.max(py, y) > card.y && Math.min(py, y) < card.y + card.h;
+          expect(inside, `${e.id} crosses ${card.name}`).toBe(false);
+        });
+      }
+    }
+  });
+});
+
