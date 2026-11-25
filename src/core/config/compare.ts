@@ -275,3 +275,33 @@ export interface IdentityCheck {
   candidates: string[];
 }
 
+/**
+ * Is the connected switch really the inventory switch? Compares the model and
+ * serial the switch reports, and its command family, with the inventory row.
+ */
+export function checkIdentity(
+  sw: { name?: unknown; model?: unknown; serial?: unknown },
+  have: { family: Family; hostname: string | null },
+  identity: { model: string | null; serial: string | null },
+  inventory: { name?: unknown; model?: unknown }[],
+  intendedFamily: Family,
+): IdentityCheck {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  const name = String(sw.name);
+  const invModel = sw.model ? String(sw.model) : "";
+  if (identity.model && invModel && !sameModel(identity.model, invModel))
+    problems.push(`This switch is a ${identity.model}, but ${name} in the inventory is a ${invModel}.`);
+  if (have.family !== intendedFamily)
+    problems.push(
+      `This switch uses ${have.family === "c1300" ? "Catalyst 1300" : "IOS-XE"} commands, but ${name} is planned as ${intendedFamily === "c1300" ? "a Catalyst 1300" : "an IOS-XE (Catalyst 9300)"} switch.`,
+    );
+  if (identity.serial && sw.serial && String(sw.serial).trim() && identity.serial.trim().toUpperCase() !== String(sw.serial).trim().toUpperCase())
+    problems.push(`Serial number ${identity.serial} differs from ${name}'s serial ${String(sw.serial)} in the inventory (a different unit?).`);
+  if (have.hostname && have.hostname.toLowerCase() !== name.toLowerCase() && !/^switch[0-9a-f]{6}$/i.test(have.hostname))
+    warnings.push(`The switch is named “${have.hostname}”, the inventory switch is “${name}”. Applying renames it.`);
+  const candidates = identity.model
+    ? inventory.filter((s) => s.model && sameModel(identity.model!, String(s.model))).map((s) => String(s.name))
+    : [];
+  return { ok: problems.length === 0, problems, warnings, candidates };
+}
