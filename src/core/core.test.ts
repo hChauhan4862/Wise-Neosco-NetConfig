@@ -295,3 +295,27 @@ describe("topology layout", () => {
   });
 });
 
+describe("built-in default credential", () => {
+  it("is exported read-only, skipped on import, reserved, and replaces cisco/cisco rows", async () => {
+    const { normalizeCredentials, upgradeTables } = await import("./lists");
+    const site = sampleSite();
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await exportWorkbook(site)) as unknown as ArrayBuffer);
+    expect(wb.getWorksheet("Credentials")!.getRow(2).getCell(1).value).toBe("default");
+    const parsed = await parseWorkbook(await exportWorkbook(site));
+    expect(parsed.tables.credentials!.some((c) => c.name === "default")).toBe(false);
+    // Switches may use "default"; a stored credential may not be called that.
+    const t = site.tables;
+    expect(validate(t).filter((i) => i.severity === "error")).toEqual([]);
+    t.credentials.push({ name: "Default", username: "x", password: "y" });
+    expect(validate(t).map((i) => i.message).join()).toMatch(/built-in cisco\/cisco/);
+    // Old data: a "Factory default" cisco/cisco row becomes the built-in one.
+    const old = { ...emptyTables(), credentials: [{ name: "Factory default", username: "cisco", password: "cisco", reset: false }], switches: [{ name: "SW", credential: "Factory default" }] };
+    const n = normalizeCredentials(old);
+    expect(n.credentials).toEqual([]);
+    // Switches no longer keep a credential: it is chosen when connecting.
+    expect("credential" in upgradeTables(old as never).switches[0]).toBe(false);
+  });
+});
+
