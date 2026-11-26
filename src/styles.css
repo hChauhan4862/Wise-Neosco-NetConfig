@@ -2014,3 +2014,35 @@ ins {
   }
 }
 
+/* ---------------------------------------------------------------- history */
+.hist-reason {
+  min-width: 220px;
+}
+.hist-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.hist-more {
+  margin-top: 6px;
+}
+.hist-more summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--text-xs);
+}
+.hist-more ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: var(--text-xs);
+  max-height: 220px;
+  overflow: auto;
+}
+.hist-more li {
+  margin: 2px 0;
+}
+.hist-auto {
+  font-size: var(--text-2xs);
+  margin-left: 6px;
+}
