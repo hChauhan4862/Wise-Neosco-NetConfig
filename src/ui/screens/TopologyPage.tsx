@@ -483,3 +483,51 @@ export function TopologyPage() {
   );
 }
 
+/** Overview of the whole drawing with the visible area; click or drag to move there. */
+function Minimap({ layout, W, H, view, size, palette: P, onMove }: { layout: Layout; W: number; H: number; view: View; size: { w: number; h: number }; palette: TopoPalette; onMove: (v: View) => void }) {
+  const m = Math.min(190 / W, 130 / H);
+  const mw = W * m;
+  const mh = H * m;
+  const vx = (-view.x / view.k) * m;
+  const vy = (-view.y / view.k) * m;
+  const vw = (size.w / view.k) * m;
+  const vh = (size.h / view.k) * m;
+  // Everything visible already: the map adds nothing.
+  if (!size.w || (vx <= 0 && vy <= 0 && vx + vw >= mw && vy + vh >= mh)) return null;
+  const go = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const wx = (e.clientX - r.left) / m;
+    const wy = (e.clientY - r.top) / m;
+    onMove({ k: view.k, x: size.w / 2 - wx * view.k, y: size.h / 2 - wy * view.k });
+  };
+  return (
+    <div className="topo-mini" onPointerDown={(e) => e.stopPropagation()}>
+      <svg
+        width={mw}
+        height={mh}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          go(e);
+        }}
+        onPointerMove={(e) => e.buttons & 1 && go(e)}
+      >
+        <rect width={mw} height={mh} fill={P.paper} />
+        {layout.cards.map((c) => (
+          <rect key={c.name} x={(PAD + c.x) * m} y={(PAD + c.y) * m} width={c.w * m} height={c.h * m} rx={2} fill={c.core ? P.coreCard : P.card} stroke={P.cardLine} strokeWidth={0.5} />
+        ))}
+        {layout.nodes.map((n) => (
+          <rect
+            key={n.id}
+            x={(PAD + n.x) * m}
+            y={(PAD + n.y) * m}
+            width={Math.max(2, NODE_W * m)}
+            height={Math.max(1.5, NODE_H * m)}
+            fill={ROLE_COLOR[String(n.sw.role ?? "Other")] ?? ROLE_COLOR.Other}
+          />
+        ))}
+        <rect x={vx} y={vy} width={vw} height={vh} fill={P.selected} fillOpacity={0.1} stroke={P.selected} strokeWidth={1.5} />
+      </svg>
+    </div>
+  );
+}
+
