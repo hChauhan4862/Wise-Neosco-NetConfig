@@ -531,3 +531,43 @@ function Minimap({ layout, W, H, view, size, palette: P, onMove }: { layout: Lay
   );
 }
 
+function SwitchPanel({ s, location, onClose, onFocus }: { s: SwitchNode; location: string; onClose: () => void; onFocus: () => void }) {
+  return (
+    <aside className="topo-panel card" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="topo-panel-head">
+        <h3>{String(s.sw.name)}</h3>
+        <span className="row-actions">
+          <button onClick={onFocus} title="Zoom to this switch (F)">
+            Zoom to
+          </button>
+          <button className="primary" onClick={() => setParams({ page: "connect", sw: String(s.sw.name), sel: null }, { push: true })}>
+            Connect
+          </button>
+          <button onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </span>
+      </div>
+      <p className="muted small">
+        {String(s.sw.role ?? "")} · {String(s.sw.model ?? "")} · {location}
+        <br />
+        Mgmt {String(s.sw.mgmtIp ?? "—")} (VLAN {String(s.sw.mgmtVlan ?? "—")})
+      </p>
+      <table className="grid compact">
+        <tbody>
+          {s.ports
+            .filter((p) => p.peer || p.endpoints.length)
+            .map((p) => (
+              <tr key={String(p.port.port)}>
+                <td>
+                  <code>{String(p.port.port)}</code>
+                </td>
+                <td>{String(p.port.mode ?? "")}</td>
+                <td>{p.peer ? <b>{`⇄ ${p.peer.switch} ${p.peer.port ?? ""}`}</b> : p.endpoints.map((e) => `${e.name}${e.ip ? ` (${e.ip})` : ""}`).join(", ")}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </aside>
+  );
+}
