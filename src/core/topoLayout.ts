@@ -317,3 +317,10 @@ export function layoutTopology(t: Tables, opts: { location?: string; aspect?: nu
   return { nodes, cards, edges, width: Math.max(width, 300), height: Math.max(y, NODE_H + CARD_HEAD), roots };
 }
 
+/** One colour per core switch. */
+export const ROOT_COLORS = ["#1e6fd9", "#2e9d4f", "#e07b00", "#8e44ad", "#c62828", "#00838f", "#6d4c41"];
+export function rootColor(l: Layout, root: string | null): string {
+  if (!root) return "#7a8794";
+  const i = l.roots.indexOf(root);
+  return ROOT_COLORS[(i < 0 ? 0 : i) % ROOT_COLORS.length];
+}
