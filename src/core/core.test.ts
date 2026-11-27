@@ -338,3 +338,17 @@ describe("device settings", () => {
   });
 });
 
+describe("history default", () => {
+  it("is 100 in the browser; the old default 10 moves to it once, a chosen value stays", async () => {
+    const kv = idbKV(new IDBFactory());
+    const store = await Store.setup(kv, "master-pass-1", 1000);
+    expect((await store.settings()).historyLimit).toBe(100);
+    // Settings saved by an earlier version (no marker) with the old default.
+    const vault = (store as unknown as { vault: { encrypt: (v: unknown) => Promise<string> } }).vault;
+    await kv.set("settings", await vault.encrypt({ activeSiteId: null, historyLimit: 10, autoLockMinutes: 15, hostKeys: {} }));
+    expect((await store.settings()).historyLimit).toBe(100);
+    // Chosen after the change: kept, even if it is 10.
+    await store.saveSettings({ ...(await store.settings()), historyLimit: 10 });
+    expect((await store.settings()).historyLimit).toBe(10);
+  });
+});
