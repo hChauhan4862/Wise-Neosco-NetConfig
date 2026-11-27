@@ -211,3 +211,28 @@ export const TopologySvg = memo(function TopologySvg({
   );
 });
 
+/** SVG markup → PNG bytes (browser only). */
+export async function svgToPng(svg: string, scale = 1.5): Promise<Uint8Array> {
+  const m = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+  const w = Number(m?.[1] ?? 1000);
+  const h = Number(m?.[2] ?? 800);
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    // Keep within common canvas limits.
+    const k = Math.min(scale, 12000 / w, 12000 / h);
+    canvas.width = Math.round(w * k);
+    canvas.height = Math.round(h * k);
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(k, k);
+    ctx.drawImage(img, 0, 0);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+    if (!blob) throw new Error("Could not draw the topology picture.");
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
