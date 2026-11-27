@@ -319,3 +319,22 @@ describe("built-in default credential", () => {
   });
 });
 
+describe("device settings", () => {
+  it("checks STP priority, port-channels and policies", () => {
+    const t = sampleSite().tables;
+    t.switches[1].stpPriority = 5000;
+    const a = t.ports.find((p) => p.port === "te1/0/13")!;
+    const b = t.ports.find((p) => p.switch === "ACCESS-1" && p.port === "te1/0/1")!;
+    a.lag = 1;
+    t.ports.push({ switch: "CORE-L3", port: "te1/0/15", mode: "access", accessVlan: 10, lag: 1 });
+    t.policies.push({ switch: "NOPE", name: "X", rule: "y", status: "Ready" });
+    const msgs = validate(t).map((i) => `${i.severity}: ${i.message}`).join("\n");
+    expect(msgs).toMatch(/error: STP Priority 5000 must be a multiple of 4096/);
+    expect(msgs).toMatch(/error: Port-channel 1 members must have the same mode and VLANs/);
+    expect(msgs).toMatch(/warning: ACCESS-1 te1\/0\/1 is not in a port-channel, but this end is \(Po1\)/);
+    expect(msgs).toMatch(/error: Switch “NOPE” is not in the Switches sheet/);
+    expect(msgs).toMatch(/warning: Open: DEFAULT-ROUTE on CORE-L3 still needs information/);
+    void b;
+  });
+});
+
