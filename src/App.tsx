@@ -280,3 +280,31 @@ function focusSearch() {
   box?.select();
 }
 
+/** Desktop: shown when a newer release is available. */
+function UpdateButton() {
+  const u = useUpdate();
+  if (u.kind !== "available" && u.kind !== "downloading" && u.kind !== "ready") return null;
+  const run = async () => {
+    if (u.kind !== "available") return;
+    const c = getActiveConnection();
+    const ok = await confirmDialog(
+      `Install version ${u.version}?${u.notes ? `\n\n${u.notes.slice(0, 600)}` : ""}\n\nThe app restarts when the update is installed${c ? `; ${c.label} is logged out and disconnected first` : ""}. Your data stays.`,
+      { title: "Update", okText: "Install and restart" },
+    );
+    if (!ok) return;
+    if (c) await c.disconnect();
+    await installUpdate();
+  };
+  const label =
+    u.kind === "available"
+      ? `Update ${u.version}`
+      : u.kind === "downloading"
+        ? `Updating${u.total ? ` ${Math.round((u.done / u.total) * 100)}%` : "…"}`
+        : "Restarting…";
+  return (
+    <button className="update-btn primary" onClick={() => void run()} disabled={u.kind !== "available"} title="A newer version is available">
+      {label}
+    </button>
+  );
+}
+
