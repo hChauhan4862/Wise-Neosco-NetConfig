@@ -42,3 +42,42 @@ export function setAutoCheck(on: boolean): void {
   }
 }
 
+export async function checkForUpdate(): Promise<void> {
+  if (!isNative() || state.kind === "checking" || state.kind === "downloading") return;
+  set({ kind: "checking" });
+  try {
+    const { check } = await import("@tauri-apps/plugin-updater");
+    found = await check();
+    set(found ? { kind: "available", version: found.version, notes: found.body ?? "", date: found.date ?? null } : { kind: "none", checkedAt: Date.now() });
+  } catch (e) {
+    set({ kind: "error", message: `Could not check for updates: ${String((e as Error)?.message ?? e)}` });
+  }
+}
+
+/** Download, install, then restart the app (the console is disconnected by the restart). */
+export async function installUpdate(): Promise<void> {
+  if (!found) return;
+  const version = found.version;
+  let done = 0;
+  let total: number | null = null;
+  set({ kind: "downloading", version, done, total });
+  try {
+    await found.downloadAndInstall((ev) => {
+      if (ev.event === "Started") total = ev.data.contentLength ?? null;
+      if (ev.event === "Progress") done += ev.data.chunkLength;
+      set({ kind: "downloading", version, done, total });
+    });
+    set({ kind: "ready", version });
+    const { relaunch } = await import("@tauri-apps/plugin-process");
+    await relaunch();
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    set({
+      kind: "error",
+      message: /appimage|unsupported|not supported/i.test(msg)
+        ? "This installation cannot update itself (on Linux only the AppImage can). Download the new .deb / .rpm from the Releases page."
+        : `The update failed: ${msg}`,
+    });
+  }
+}
+
