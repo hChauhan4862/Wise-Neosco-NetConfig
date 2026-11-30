@@ -40,3 +40,13 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   },
 ];
 
+/** True when the key goes to a text field (then single-key shortcuts must not fire). */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  if (!t) return false;
+  const tag = t.tagName;
+  return t.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && !["checkbox", "radio", "button", "range"].includes((t as HTMLInputElement).type)) || !!t.closest?.(".xterm");
+}
+
+/** A dialog is open: page shortcuts stay quiet. */
+export const dialogOpen = () => !!document.querySelector(".modal-back");
