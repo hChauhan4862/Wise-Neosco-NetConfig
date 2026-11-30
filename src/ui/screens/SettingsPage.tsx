@@ -247,3 +247,45 @@ function HostKeys() {
   );
 }
 
+function UsageTable({ u, estimate }: { u: Usage; estimate: StorageEstimate | null }) {
+  const g = (k: string) => u.groups[k] ?? { count: 0, bytes: 0 };
+  const total = Object.values(u.groups).reduce((a, x) => a + x.bytes, 0);
+  const other = total - g("site").bytes - g("hist").bytes;
+  return (
+    <table className="usage">
+      <tbody>
+        <tr>
+          <td>
+            {g("site").count} site{g("site").count === 1 ? "" : "s"}
+          </td>
+          <td>{fmtBytes(g("site").bytes)}</td>
+        </tr>
+        <tr>
+          <td>{g("hist").count} versions (History)</td>
+          <td>{fmtBytes(g("hist").bytes)}</td>
+        </tr>
+        <tr>
+          <td>Settings and keys</td>
+          <td>{fmtBytes(Math.max(0, other))}</td>
+        </tr>
+        <tr className="total">
+          <td>Total</td>
+          <td>{fmtBytes(total)}</td>
+        </tr>
+        {u.fileBytes !== undefined && (
+          <tr>
+            <td className="muted">Database file on disk</td>
+            <td className="muted">{fmtBytes(u.fileBytes)}</td>
+          </tr>
+        )}
+        {estimate?.usage !== undefined && (
+          <tr>
+            <td className="muted">Browser storage for this site{estimate.quota ? ` (of ${fmtBytes(estimate.quota)} allowed)` : ""}</td>
+            <td className="muted">{fmtBytes(estimate.usage)}</td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
