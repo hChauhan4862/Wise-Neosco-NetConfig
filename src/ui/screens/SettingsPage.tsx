@@ -289,3 +289,67 @@ function UsageTable({ u, estimate }: { u: Usage; estimate: StorageEstimate | nul
   );
 }
 
+function UpdatesSection() {
+  const u = useUpdate();
+  const [auto, setAuto] = useState(autoCheckEnabled);
+  const install = async () => {
+    const c = getActiveConnection();
+    if (c && !(await confirmDialog(`${c.label} is logged out and disconnected before the app restarts.`, { title: "Update", okText: "Continue" }))) return;
+    if (c) await c.disconnect();
+    await installUpdate();
+  };
+  const status =
+    u.kind === "checking"
+      ? "Checking…"
+      : u.kind === "none"
+        ? `Up to date (checked ${new Date(u.checkedAt).toLocaleTimeString()}).`
+        : u.kind === "available"
+          ? `Version ${u.version} is available.`
+          : u.kind === "downloading"
+            ? `Downloading ${u.version}${u.total ? `: ${Math.round((u.done / u.total) * 100)}%` : "…"}`
+            : u.kind === "ready"
+              ? "Installed. Restarting…"
+              : u.kind === "error"
+                ? u.message
+                : "Not checked yet.";
+  return (
+    <Section title="Updates">
+      <Row label={`Version ${pkg.version}`} help={status}>
+        {u.kind === "available" ? (
+          <button className="primary" onClick={() => void install()}>
+            Install {u.version} and restart
+          </button>
+        ) : (
+          <button onClick={() => void checkForUpdate()} disabled={u.kind === "checking" || u.kind === "downloading" || u.kind === "ready"}>
+            Check for updates
+          </button>
+        )}
+      </Row>
+      {u.kind === "available" && u.notes && (
+        <div className="set-row" style={{ display: "block" }}>
+          <pre className="cfg-text" style={{ maxHeight: 220, whiteSpace: "pre-wrap" }}>
+            {u.notes}
+          </pre>
+        </div>
+      )}
+      <Row label="Check at start" help="Looks for a newer release on GitHub when the app opens. Updates are signed; only a package signed for this app is installed.">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              setAuto(e.target.checked);
+              setAutoCheck(e.target.checked);
+            }}
+          />{" "}
+          On
+        </label>
+      </Row>
+      <Row label="Releases" help="All versions, with the installers for macOS, Windows and Linux.">
+        <span className="set-value" style={{ userSelect: "all" }}>
+          {RELEASES_URL}
+        </span>
+      </Row>
+    </Section>
+  );
+}
