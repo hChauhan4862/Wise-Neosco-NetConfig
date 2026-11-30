@@ -308,3 +308,15 @@ function UpdateButton() {
   );
 }
 
+function NoSite({ onGo }: { onGo: () => void }) {
+  return (
+    <div className="empty">
+      <h2>No site yet</h2>
+      <p>Create a site first, then fill it in here or import an Excel file.</p>
+      <button className="primary" onClick={onGo}>
+        Create a site
+      </button>
+    </div>
+  );
+}
+
