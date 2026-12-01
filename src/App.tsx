@@ -320,3 +320,29 @@ function NoSite({ onGo }: { onGo: () => void }) {
   );
 }
 
+function useIdleLock(minutes: number, lock: () => void, locked: boolean) {
+  const last = useRef(Date.now());
+  useEffect(() => {
+    if (locked) return;
+    last.current = Date.now();
+    let touched = 0;
+    const bump = () => {
+      last.current = Date.now();
+      // Keep the reload session alive while the user is active (at most every 30 s).
+      if (last.current - touched > 30_000) {
+        touched = last.current;
+        void touchSession(minutes);
+      }
+    };
+    const evs = ["pointerdown", "keydown", "wheel", "pointermove"];
+    for (const e of evs) window.addEventListener(e, bump, { passive: true });
+    const t = setInterval(() => {
+      if (minutes && Date.now() - last.current > minutes * 60_000) lock();
+    }, 5000);
+    return () => {
+      for (const e of evs) window.removeEventListener(e, bump);
+      clearInterval(t);
+    };
+  }, [minutes, lock, locked]);
+}
+
