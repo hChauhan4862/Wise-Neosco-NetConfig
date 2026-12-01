@@ -17,3 +17,16 @@ In the browser or as a desktop app for macOS, Windows and Linux.
 
 ---
 
+## What it does
+
+Cisco Tool keeps a site's network in one place (VLANs, switches, ports, uplinks, connected devices and logins) and uses that inventory to set up and check the real switches over the console cable, SSH or Telnet.
+
+- **Inventory** with checks as you type: duplicate or out-of-subnet IPs, overlapping subnets, unknown VLANs, ports a model does not have, fiber on a copper port, PoE budget, peer links that do not match on both ends, and more.
+- **Excel in and out.** Export one formatted workbook with drop-downs and a Read Me sheet; edit it in Excel; import it back and review every new (green), changed (amber) and removed (red) row before anything is saved.
+- **Topology** of all switches by location, with pinch / scroll zoom, a minimap, search, and PNG export.
+- **Connect** over USB / serial console (auto baud rate), SSH or Telnet, with a built-in terminal.
+- **Read, compare and apply.** Read a switch's running configuration, see it as tables, compare it with the inventory, then review the exact commands and apply only the differences and save. A switch whose model, serial number or command family does not match is never configured.
+- **First login done for you.** A factory-new Catalyst 1300 forces a new username and password; the app sets the credential marked *Use for Reset* (checked against all Catalyst 1300 password rules).
+- **History.** A version is saved before every change, showing exactly what each action changed; export or restore any version.
+- **Private by design.** No server and no account: everything is encrypted with your password and stays in the browser or on the computer.
+
