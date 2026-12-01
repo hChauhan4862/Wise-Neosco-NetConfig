@@ -81,3 +81,24 @@ export async function installUpdate(): Promise<void> {
   }
 }
 
+export function useUpdate(): UpdateState {
+  const [s, setS] = useState(state);
+  useEffect(() => {
+    const f = () => setS(state);
+    subs.add(f);
+    return () => void subs.delete(f);
+  }, []);
+  return s;
+}
+
+/** Check once at start-up (desktop, unless switched off in Settings). */
+export function useStartupUpdateCheck(): void {
+  useEffect(() => {
+    if (isNative() && autoCheckEnabled()) {
+      const t = setTimeout(() => void checkForUpdate(), 4000);
+      return () => clearTimeout(t);
+    }
+  }, []);
+}
+
+export const RELEASES_URL = "https://github.com/hChauhan4862/cisco-tool/releases";
