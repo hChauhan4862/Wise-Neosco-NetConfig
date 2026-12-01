@@ -346,3 +346,68 @@ function useIdleLock(minutes: number, lock: () => void, locked: boolean) {
   }, [minutes, lock, locked]);
 }
 
+/**
+ * While a switch is connected, leaving must not drop a logged-in console:
+ *  - Ctrl/Cmd+R and F5 ask first, log out, disconnect, then reload;
+ *  - the browser's own reload/close shows its "Leave site?" warning, and the
+ *    logout is sent as the page goes away (best effort);
+ *  - closing the desktop window asks, logs out and disconnects first.
+ */
+function useLeaveGuard() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const reload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+      const c = getActiveConnection();
+      if (!reload || !c) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void confirmDialog(`You are connected to ${c.label}. Log out of the switch, disconnect and reload?`, {
+        title: "Reload",
+        okText: "Disconnect and reload",
+      }).then(async (ok) => {
+        if (!ok) return;
+        await c.disconnect();
+        location.reload();
+      });
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!getActiveConnection()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onPageHide = () => {
+      const c = getActiveConnection();
+      if (c?.link.kind === "serial") void CliSession.logout(c.link);
+      else if (c) void c.link.close();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onPageHide);
+    let offClose: (() => void) | null = null;
+    if (isNative()) {
+      void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
+        const w = getCurrentWindow();
+        void w
+          .onCloseRequested(async (ev) => {
+            const c = getActiveConnection();
+            if (!c) return;
+            ev.preventDefault();
+            const ok = await confirmDialog(`You are connected to ${c.label}. Log out of the switch, disconnect and close?`, {
+              title: "Close",
+              okText: "Disconnect and close",
+            });
+            if (!ok) return;
+            await c.disconnect();
+            await w.destroy();
+          })
+          .then((off) => (offClose = off));
+      });
+    }
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onPageHide);
+      offClose?.();
+    };
+  }, []);
+}
