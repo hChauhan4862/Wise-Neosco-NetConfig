@@ -62,3 +62,22 @@ The desktop builds are not code-signed yet. The [release notes](.github/release-
 
 Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md).
 
+## Development
+
+```bash
+pnpm install
+pnpm dev            # web app at http://localhost:1430
+pnpm tauri dev      # desktop app (needs Rust and the Tauri 2 prerequisites)
+pnpm test           # unit tests (Vitest)
+pnpm typecheck
+```
+
+| Path | What |
+|---|---|
+| `src/core` | Data model, validation, Excel, history, encryption, switch CLI session, config parsing / comparison / generation (shared by web and desktop) |
+| `src/platform` | Storage and connections per platform |
+| `src/ui` | React screens and components |
+| `src-tauri` | Desktop app in Rust: SQLite, serial, SSH (russh), Telnet, updater |
+
+Built with React, TypeScript, Vite, ExcelJS, xterm.js and Tauri 2. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and checks.
+
