@@ -1,0 +1,63 @@
+name: Switch / CLI support
+description: A switch model or firmware that the app does not read, compare or configure correctly.
+title: "[Switch]: "
+labels: ["switch-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Real console output is what makes support possible. **Anonymise it first:** replace passwords, usernames, serial numbers, IP addresses, hostnames and descriptions with placeholders.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: "C1300-24T-4X"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      placeholder: "4.1.7.24"
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: What goes wrong
+      options:
+        - Login / first-login password change
+        - Reading the configuration
+        - Comparing with the inventory
+        - Applying or saving the configuration
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: "Output of: show version"
+      render: text
+  - type: textarea
+    id: inventory
+    attributes:
+      label: "Output of: show inventory"
+      render: text
+  - type: textarea
+    id: running
+    attributes:
+      label: "Output of: show running-config (anonymised)"
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed passwords, serials, IPs and other private data.
+          required: true
