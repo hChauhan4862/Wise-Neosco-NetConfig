@@ -107,4 +107,13 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        run: |
+          # The app looks for updates.json. The release must not carry a latest.json:
+          # old installs of a different app would find it through this repository's URL.
+          dir=$(mktemp -d)
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir"; then
+            mv "$dir/latest.json" "$dir/updates.json"
+            gh release upload "$TAG" "$dir/updates.json" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release delete-asset "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

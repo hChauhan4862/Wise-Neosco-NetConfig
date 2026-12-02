@@ -15,7 +15,7 @@ interface SessionRecord {
   vault: number;
 }
 
-const DB = "cisco-tool-session";
+const DB = "wise-neosco-netconfig-session";
 const STORE = "s";
 const ID = "current";
 export const IDLE_LIMIT_MS = 15 * 60_000;
@@ -95,7 +95,7 @@ export async function loadSession(vault: number): Promise<CryptoKey | null> {
 let cleared = false;
 
 /** Written synchronously, so it survives even a reload right after locking. */
-const LOCK_FLAG = "cisco-tool-locked";
+const LOCK_FLAG = "wise-neosco-netconfig-locked";
 const flag = {
   set: () => {
     try {

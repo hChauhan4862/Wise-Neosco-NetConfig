@@ -11,7 +11,7 @@
  */
 import { invoke, isNative, saveFile } from "./native";
 
-const FLAG = "cisco-tool.debug";
+const FLAG = "wise-neosco-netconfig.debug";
 export const WEB_LIMIT = 10 * 1024 ** 2;
 export const NATIVE_FILE_LIMIT = 100 * 1024 ** 2;
 export const NATIVE_TOTAL_LIMIT = 5 * 1024 ** 3;
@@ -209,7 +209,7 @@ export function debugLinkEvent(label: string, what: string) {
 
 // ------------------------------------------------------------ storage: browser
 
-const DB = "cisco-tool-debug";
+const DB = "wise-neosco-netconfig.debug";
 const STORE = "log";
 let total: number | null = null;
 

@@ -24,7 +24,7 @@ export interface Usage {
 
 const kindOf = (key: string) => key.split(":")[0];
 
-const DB = "cisco-tool";
+const DB = "wise-neosco-netconfig";
 const STORE = "kv";
 
 export function idbKV(factory: IDBFactory = indexedDB): KV {

@@ -339,7 +339,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
       if (p?.switchUsb) return { link: await openSerial(portId, 115200), seen: none }; // the switch's own USB console ignores the rate
       setStatus({ kind: "busy", text: "Finding the baud rate…" });
       // The rate that worked last time on this port first: fewer characters sent at a wrong rate.
-      const key = `cisco-tool.baud:${portId}`;
+      const key = `wise-neosco-netconfig.baud:${portId}`;
       let remembered: number | null = null;
       try {
         remembered = Number(localStorage.getItem(key)) || null;

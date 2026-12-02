@@ -5,8 +5,8 @@
 import { useEffect, useState } from "react";
 
 export type Appearance = "system" | "light" | "dark";
-const KEY = "cisco-tool.appearance";
-const EVENT = "cisco-tool-appearance";
+const KEY = "wise-neosco-netconfig.appearance";
+const EVENT = "wise-neosco-netconfig.appearance";
 
 export function getAppearance(): Appearance {
   try {
