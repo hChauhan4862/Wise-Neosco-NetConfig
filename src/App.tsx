@@ -388,7 +388,9 @@ function useIdleLock(lock: () => void, locked: boolean) {
 function useLeaveGuard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const reload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+      // Ctrl+R inside the console is the device's "redraw the line" key; ⌘R and F5 still reload.
+      const inConsole = !!(e.target as HTMLElement | null)?.closest?.(".xterm");
+      const reload = e.key === "F5" || (((e.ctrlKey && !inConsole) || e.metaKey) && (e.key === "r" || e.key === "R"));
       const c = getActiveConnection();
       if (!reload || !c) return;
       e.preventDefault();

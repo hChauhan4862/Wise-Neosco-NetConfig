@@ -300,9 +300,15 @@ export class CliSession {
     let handled = -1; // this.rx at the last answer: one answer per prompt
     let lastWake = 0;
     let wakes = 0;
+    let detectedAt = 0; // when the baud-rate detection was answered
+    let retyped = 0;
     let lastKind = "";
+    // Where the output stood at the last answer: a refusal is only what the device printed
+    // after it (the rules it prints before asking contain "rule", "cannot contain"…).
+    let since = 0;
     const failLine = () =>
       this.buf
+        .slice(since)
         .split("\n")
         .map((l) => l.trim())
         .reverse()
@@ -315,6 +321,7 @@ export class CliSession {
     };
     const answer = async (text: string) => {
       handled = this.rx;
+      since = this.buf.length;
       await this.send(text);
     };
     for (;;) {
@@ -325,7 +332,10 @@ export class CliSession {
           wakes > 0 && lastKind === "unknown" ? "No answer from the switch. Check the cable, port and baud rate." : "The switch did not get to a login prompt in time.",
           "timeout",
         );
-      if (this.buf.length > 12_000) this.buf = this.buf.slice(-8000);
+      if (this.buf.length > 12_000) {
+        since = Math.max(0, since - (this.buf.length - 8000));
+        this.buf = this.buf.slice(-8000);
+      }
       const st = classify(this.buf);
       if (st.kind !== lastKind) {
         lastKind = st.kind;
@@ -377,6 +387,9 @@ export class CliSession {
             await answer("\r");
             await new Promise((r) => setTimeout(r, 400));
             await this.send("\r");
+            // The device prints "User Name:" before the detection has finished and asks again
+            // after "Detected speed": only the prompt after a quiet moment is the real one.
+            detectedAt = Date.now();
           }
           break;
         case "press-enter":
@@ -393,7 +406,15 @@ export class CliSession {
           break;
         case "username": {
           if (!settled || !isNew) break;
+          if (Date.now() - detectedAt < 2500 && quiet < 1000) break;
           if (awaiting || st.afterFailure) rejectNow();
+          // The username was typed but the device asked for it again without a password
+          // prompt (it was still detecting the baud rate, or it dropped the line): type the
+          // same login again instead of asking.
+          if (sentUser && current && !rejected && retyped < 2) {
+            retyped++;
+            next = current;
+          }
           sentUser = false;
           if (manual || p.userActive?.()) break;
           let cred: Login | null = next;
@@ -461,7 +482,9 @@ export class CliSession {
         case "new-password": {
           if (!settled || !isNew || manual) break;
           awaiting = false;
-          const refused = st.afterFailure || newPwSent > 0 ? (failLine() ?? "refused") : null;
+          // Asked again after a password was typed = refused. (Before that, the rules text above
+          // the first prompt is not a refusal.)
+          const refused = newPwSent > 0 ? (failLine() ?? "refused") : null;
           if (!fresh || refused) {
             const keep: string | null = fresh?.username ?? null;
             const chosen: Login | null = await p.newCredential({ step: "password", rejected: refused, keepUsername: keep, current });

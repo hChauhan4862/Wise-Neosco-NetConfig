@@ -109,9 +109,17 @@ if (typeof window !== "undefined") window.addEventListener("pagehide", () => voi
 interface LinkTap {
   rx: string;
   rxTimer: ReturnType<typeof setTimeout> | null;
-  /** The last received text ends with a password prompt: what is typed now is secret. */
+  /**
+   * A password prompt was shown and its line is not finished yet: what is typed now is
+   * secret. Cleared only by Enter (the device echoes "*" per character, so the prompt is no
+   * longer at the end of the output after the first key).
+   */
   secret: boolean;
   tail: string;
+  /** Keys typed one by one, logged as one entry at Enter (or after a pause). */
+  typed: string;
+  typedSecret: number;
+  typedTimer: ReturnType<typeof setTimeout> | null;
   /** One decoder per console, so two links cannot split each other's UTF-8 characters. */
   dec: TextDecoder;
 }
@@ -119,7 +127,8 @@ const taps = new Map<string, LinkTap>();
 
 function tap(label: string): LinkTap {
   let t = taps.get(label);
-  if (!t) taps.set(label, (t = { rx: "", rxTimer: null, secret: false, tail: "", dec: new TextDecoder() }));
+  if (!t)
+    taps.set(label, (t = { rx: "", rxTimer: null, secret: false, tail: "", typed: "", typedSecret: 0, typedTimer: null, dec: new TextDecoder() }));
   return t;
 }
 
@@ -130,40 +139,70 @@ function flushRx(label: string, t: LinkTap) {
   t.rx = "";
 }
 
+/** Log what was typed since the last entry as one line. */
+function flushTyped(label: string, t: LinkTap, end = "") {
+  if (t.typedTimer) clearTimeout(t.typedTimer);
+  t.typedTimer = null;
+  if (!t.typed && !t.typedSecret && !end) return;
+  const secret = t.typedSecret ? `•••• (${t.typedSecret} character${t.typedSecret === 1 ? "" : "s"} typed at a password prompt)` : "";
+  debug("tx", `${label} | ${t.typed}${secret}${end}`);
+  t.typed = "";
+  t.typedSecret = 0;
+}
+
+const PASSWORD_PROMPT = /pass(word|phrase)[^\n:]*:\s*$/i;
+
 /** Bytes received from a switch (logged line by line). */
 export function debugRx(label: string, bytes: Uint8Array) {
   if (!on) return;
   const t = tap(label);
   const text = t.dec.decode(bytes, { stream: true });
   t.tail = (t.tail + text).slice(-80);
-  t.secret = /pass(word|phrase)[^\n:]*:\s*$/i.test(t.tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""));
+  if (PASSWORD_PROMPT.test(t.tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""))) t.secret = true;
   for (const ch of text) {
     t.rx += ch;
     if (ch === "\n") flushRx(label, t);
   }
   if (t.rx.length > 4000) flushRx(label, t);
-  else if (t.rx) t.rxTimer ??= setTimeout(() => flushRx(label, t), 300);
+  // While someone types a line, its echo is logged with the line (at Enter), not per key.
+  else if (t.rx && !t.typed && !t.typedSecret) t.rxTimer ??= setTimeout(() => flushRx(label, t), 300);
 }
 
-/** Bytes sent to a switch. A password typed after a password prompt is masked. */
+/**
+ * Bytes sent to a switch. Keys typed one by one are joined into one entry per line; what is
+ * typed after a password prompt (until Enter) is logged only as its length.
+ */
 export function debugTx(label: string, data: Uint8Array | string) {
   if (!on) return;
   const t = tap(label);
-  flushRx(label, t);
   const text = typeof data === "string" ? data : new TextDecoder().decode(data);
-  if (t.secret && text !== "\r" && text !== "\n") {
-    debug("tx", `${label} | •••• (typed at a password prompt)`);
-    if (/[\r\n]/.test(text)) t.secret = false;
-    return;
+  for (const ch of text) {
+    if (ch === "\r" || ch === "\n") {
+      flushRx(label, t);
+      flushTyped(label, t, ch === "\r" ? "\r" : "\n");
+      t.secret = false;
+      continue;
+    }
+    if (t.secret) t.typedSecret = ch === "\b" || ch === "\x7f" ? Math.max(0, t.typedSecret - 1) : t.typedSecret + 1;
+    else t.typed += ch;
   }
-  if (/[\r\n]/.test(text)) t.secret = false;
-  debug("tx", `${label} | ${text}`);
+  // A line not finished with Enter (or a single key such as Ctrl+C): logged after a pause.
+  if (t.typed || t.typedSecret) {
+    if (t.typedTimer) clearTimeout(t.typedTimer);
+    t.typedTimer = setTimeout(() => {
+      flushRx(label, t);
+      flushTyped(label, t);
+    }, 1500);
+  }
 }
 
 export function debugLinkEvent(label: string, what: string) {
   if (!on) return;
   const t = taps.get(label);
-  if (t) flushRx(label, t);
+  if (t) {
+    flushTyped(label, t);
+    flushRx(label, t);
+  }
   debug("link", `${label} | ${what}`);
   if (/^closed/i.test(what)) taps.delete(label);
 }
@@ -293,4 +332,12 @@ export async function exportDebugLog(name: string): Promise<boolean> {
 /** Desktop: show the log folder in Finder / Explorer / the file manager. */
 export async function openDebugFolder(): Promise<void> {
   if (isNative()) await invoke("debuglog_open_folder");
+}
+
+/** Tests: take what was recorded and not written yet. */
+export function takeQueued(): string {
+  const q = queue.join("");
+  queue = [];
+  queued = 0;
+  return q;
 }

@@ -2,6 +2,8 @@
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const ALT = isMac ? "⌥" : "Alt";
 export const MOD = isMac ? "⌘" : "Ctrl";
+/** Clears the console: ⌘K on a Mac; Ctrl+Shift+K elsewhere, so Ctrl+K reaches the device. */
+export const CLEAR_KEY = isMac ? "⌘ K" : "Ctrl Shift K";
 
 export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }[] }[] = [
   {
@@ -26,7 +28,16 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   },
   {
     group: "Connect",
-    items: [{ keys: [`${MOD} K`], what: "In the console: clear it and its log" }],
+    items: [
+      { keys: [CLEAR_KEY], what: "In the console: clear it and its log" },
+      { keys: ["↑", "↓"], what: "In the console: previous / next command" },
+      { keys: isMac ? ["⌘ ←", "⌘ →"] : ["Home", "End"], what: "In the console: start / end of the line" },
+      { keys: isMac ? ["⌥ ←", "⌥ →"] : ["Ctrl ←", "Ctrl →"], what: "In the console: previous / next word" },
+      { keys: ["Ctrl Shift 6"], what: "In the console: stop a running ping or traceroute" },
+      { keys: ["Tab"], what: "In the console: complete the command (? lists the options)" },
+      { keys: isMac ? ["⌘ C", "⌘ V"] : ["Ctrl Shift C", "Ctrl Shift V"], what: "In the console: copy the selection / paste (pasted lines are sent one by one)" },
+      { keys: ["Ctrl C", "Ctrl Z"], what: "In the console: sent to the device (stop a command / leave configuration mode)" },
+    ],
   },
   {
     group: "Diagram",

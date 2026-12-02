@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CliSession, CliError, type Login, type LoginPolicy } from "../../core/cli/session";
 import { baudOrder, openAutoBaud, type Link } from "../../core/cli/link";
-import { ConsoleWatch, describeState, loggedIn as isLoggedIn, needsLogin, type ConsoleState } from "../../core/cli/console";
+import { ConsoleWatch, classify, describeState, loggedIn as isLoggedIn, needsLogin, type ConsoleState } from "../../core/cli/console";
 import { LoginAsk, type Ask } from "../components/LoginAsk";
 import { isDefaultCredentialName, normKey, type Row } from "../../core/schema";
 import {
@@ -19,7 +19,7 @@ import { fileStamp, safeName, useApp } from "../state";
 import { getParam, setParams, useFlag, useParam } from "../url";
 import { setActiveConnection } from "../connection";
 import { Terminal, type TerminalHandle } from "../components/Terminal";
-import { MOD } from "../shortcuts";
+import { CLEAR_KEY } from "../shortcuts";
 import { DeviceConfigPanel, type DeviceInfo } from "../components/DeviceConfigPanel";
 import { sameModel } from "../../core/config/compare";
 import { debug } from "../../platform/debuglog";
@@ -129,6 +129,16 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   useEffect(() => () => void disconnect(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * The end of a serial console's output when it was disconnected. A console only prints a
+   * prompt once: reconnecting to the same port shortly after continues from that prompt
+   * ("Enter new password:" …) instead of pressing Enter, which would answer it empty.
+   */
+  const lastConsole = useRef<{ port: string; text: string; at: number } | null>(null);
+  const remember = (l: Link | null, w: ConsoleWatch | null) => {
+    if (l?.kind === "serial" && w) lastConsole.current = { port: portId, text: w.text().slice(-2000), at: Date.now() };
+  };
+
   /** `logout: false` when the switch is restarting anyway (after a factory reset). */
   const disconnect = async (logout = true) => {
     // Stop a login in progress and close its popup.
@@ -155,6 +165,9 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     const st = w?.state;
     const needed = logout && l.kind === "serial" && (!st || isLoggedIn(st) || st.kind === "unknown");
     const loggedOut = needed ? await CliSession.logout(l) : null;
+    // After the logout, so a reconnect sees the login prompt it printed.
+    await new Promise((r) => setTimeout(r, needed ? 300 : 0));
+    remember(l, w);
     w?.dispose();
     await l.close().catch(() => undefined);
     return loggedOut;
@@ -193,7 +206,15 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     if (opening !== loginGen.current || !term.current) { await l.close(); return; }
     // What the switch printed while the baud rate was found is shown and used (a login prompt on screen).
     term.current?.feed(seen);
-    const seedText = new TextDecoder().decode(seen);
+    let seedText = new TextDecoder().decode(seen);
+    // Nothing printed yet, and this port was disconnected at a login step a moment ago: continue there.
+    const prev = lastConsole.current;
+    lastConsole.current = null;
+    if (!seedText.trim() && l.kind === "serial" && prev && prev.port === portId && Date.now() - prev.at < 5 * 60_000 && needsLogin(classify(prev.text))) {
+      seedText = prev.text;
+      const at = prev.text.trim().split("\n").pop()?.trim() ?? "";
+      term.current?.note(`The device was waiting at “${at}” when it was disconnected: continuing from there`);
+    }
     watchRef.current = new ConsoleWatch(l, seedText);
     cleanup.current.push(term.current!.attach(l));
     cleanup.current.push(
@@ -201,6 +222,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
         loginGen.current++;
         askRef.current?.resolve(null);
         setAsk(null);
+        remember(l, watchRef.current);
         watchRef.current?.dispose();
         watchRef.current = null;
         setInteractive(false);
@@ -638,7 +660,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
               {connected ? (
                 <>
                   {link?.sendBreak && link.kind === "serial" && <button onClick={() => void link.sendBreak!()}>Send Break</button>}
-                  <button onClick={clearConsole} disabled={panelBusy} title={`Clear the console and its log (${MOD} K in the console)`}>
+                  <button onClick={clearConsole} disabled={panelBusy} title={`Clear the console and its log (${CLEAR_KEY} in the console)`}>
                     Clear
                   </button>
                   <button onClick={() => void saveLog()}>Save log</button>
@@ -659,7 +681,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
                 </>
               ) : (
                 <>
-                  <button onClick={clearConsole} disabled={panelBusy} title={`Clear the console and its log (${MOD} K in the console)`}>
+                  <button onClick={clearConsole} disabled={panelBusy} title={`Clear the console and its log (${CLEAR_KEY} in the console)`}>
                     Clear
                   </button>
                   <button onClick={() => void saveLog()}>Save log</button>

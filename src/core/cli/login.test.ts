@@ -49,6 +49,16 @@ describe("login by what the console shows", () => {
     expect(asked).toHaveLength(1);
   }, 30_000);
 
+  it("the 'User Name:' printed during baud-rate detection does not ask twice", async () => {
+    // Starts in the baud-rate detection (boot finished): its first Enter prints "User Name:" early.
+    const sim = new SimSwitch({ hostname: "SW", users: { hs: old.password }, emptyUserFails: true, boot: [], bootMs: 10 });
+    const { policy, asked } = asker([old, old]);
+    const r = await new CliSession(sim).loginWith(policy);
+    expect(r.verified).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(sim.failures, JSON.stringify(sim.log)).toBe(0);
+  });
+
   it("a login prompt already on screen (seen while finding the baud rate) costs no failed attempt", async () => {
     const sim = new SimSwitch({ hostname: "SW", users: { hs: old.password }, emptyUserFails: true });
     const r = await new CliSession(sim).loginWith({ ...asker([old]).policy, seed: "\r\n\r\nUser Name:" });
@@ -74,6 +84,8 @@ describe("login by what the console shows", () => {
     expect(r.credential.name).toBe("Ops");
     expect(sim.users).toEqual({ netops: ops.password });
     expect(askedNew[0]).toMatchObject({ step: "username", rejected: null });
+    // The rules the device prints before asking are not a refusal: asked only once.
+    expect(askedNew).toHaveLength(1);
   });
 
   it("forced change: a refused password asks again, keeping the username", async () => {

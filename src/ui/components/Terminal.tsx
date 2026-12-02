@@ -5,6 +5,8 @@ import "@xterm/xterm/css/xterm.css";
 import type { Link } from "../../core/cli/link";
 import { OCEAN_HEX, useDark } from "../theme";
 import { debug } from "../../platform/debuglog";
+import { consoleKey, isPaste, pasteLines } from "../../core/cli/keys";
+import { isMac } from "../shortcuts";
 
 /** T3 Code Ocean terminal colours: background = canvas, cursor = accent. */
 const termTheme = (dark: boolean) => {
@@ -57,13 +59,82 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
       scrollback: 20000,
       theme: termTheme(darkRef.current),
     });
-    // ⌘K / Ctrl+K clears (as in macOS Terminal) instead of reaching the switch.
+    // App keys inside the console. Everything else reaches the device (Ctrl+K, Ctrl+C … are
+    // Cisco editing keys).
+    const copy = () => {
+      const sel = t.getSelection();
+      if (!sel) return;
+      // The clipboard API can be refused (some desktop webviews): fall back to a hidden text box.
+      const fallback = () => {
+        const ta = document.createElement("textarea");
+        ta.value = sel;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+        } finally {
+          ta.remove();
+          t.focus();
+        }
+      };
+      if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(sel).catch(fallback);
+      else fallback();
+    };
     t.attachCustomKeyEventHandler((e) => {
-      if (e.type === "keydown" && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      if (e.type !== "keydown") return true;
+      const k = e.key.toLowerCase();
+      // Ctrl+Shift+6 (Ctrl+^): the Cisco break key (stops a ping or traceroute). The browser
+      // terminal does not produce it by itself.
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === "Digit6" || e.key === "^")) {
+        e.preventDefault();
+        t.input("\x1e", true);
+        return false;
+      }
+      // Clear: ⌘K on a Mac (as in Terminal), Ctrl+Shift+K elsewhere.
+      if (k === "k" && !e.altKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey)) {
         e.preventDefault();
         onClearRef.current?.();
         return false;
       }
+      if (isMac) {
+        if (e.metaKey && !e.ctrlKey && !e.altKey) {
+          // ⌘C copies the selection, ⌘V is the system paste, ⌘A selects the console text.
+          if (k === "c") {
+            copy();
+            return false;
+          }
+          if (k === "v") return false;
+          if (k === "a") {
+            e.preventDefault();
+            t.selectAll();
+            return false;
+          }
+          // Mac line keys: ⌘← start of line, ⌘→ end, ⌘⌫ delete to the start.
+          const line: Record<string, string> = { arrowleft: "\x01", arrowright: "\x05", backspace: "\x15" };
+          if (line[k]) {
+            e.preventDefault();
+            t.input(line[k], true);
+            return false;
+          }
+        }
+        return true;
+      }
+      // Windows / Linux: Ctrl+Shift+C / V copy and paste; Ctrl+C copies when text is selected
+      // (otherwise it is sent as Ctrl+C); Ctrl+V pastes.
+      if (e.ctrlKey && e.shiftKey && k === "c") {
+        e.preventDefault();
+        copy();
+        return false;
+      }
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && k === "c" && t.hasSelection()) {
+        e.preventDefault();
+        copy();
+        t.clearSelection();
+        return false;
+      }
+      if (e.ctrlKey && !e.altKey && k === "v") return false;
       return true;
     });
     const fit = new FitAddon();
@@ -79,11 +150,27 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
       }
     });
     ro.observe(el.current!);
+    // Everything is sent in order through one queue, so a paste and keys typed meanwhile
+    // cannot mix.
+    let queue: Promise<void> = Promise.resolve();
+    const send = (l: Link, text: string, pause = 0) => {
+      queue = queue
+        .then(() => l.write(text))
+        .then(() => (pause ? new Promise<void>((r) => setTimeout(r, pause)) : undefined))
+        .catch(() => undefined);
+    };
     const sub = t.onData((d) => {
-      if (!interactiveRef.current || !linkRef.current) return;
+      const l = linkRef.current;
+      if (!interactiveRef.current || !l) return;
       onInputRef.current?.();
-      // Enter sends CR only, like a serial terminal.
-      void linkRef.current.write(d).catch(() => undefined);
+      if (isPaste(d)) {
+        // A Cisco console drops characters of a fast paste: one line at a time.
+        for (const line of pasteLines(d)) send(l, line, l.kind === "serial" ? 60 : 10);
+        return;
+      }
+      // Keys become the control keys Cisco CLIs edit with (Backspace = ^H, arrows = ^P ^N ^B ^F …).
+      const k = consoleKey(d);
+      if (k) send(l, k);
     });
     return () => {
       sub.dispose();

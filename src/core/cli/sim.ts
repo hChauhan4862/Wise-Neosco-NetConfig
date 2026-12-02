@@ -134,7 +134,7 @@ export class SimSwitch implements Link {
         this.state = "user";
         return this.out("\n\nUser Name:");
       case "autobaud":
-        if (++this.enters < 2) return;
+        if (++this.enters < 2) return this.out("\n\n\nUser Name:");
         this.enters = 0;
         this.state = "user";
         return this.out("\nDetected speed: 9600\n\nUser Name:");
@@ -152,7 +152,7 @@ export class SimSwitch implements Link {
         if (this.users[this.user] !== undefined && this.users[this.user] === l) {
           if (this.o.factory && this.user === "cisco") {
             this.state = "newuser";
-            return this.out("\nPlease change device default username AND password.\nChange of credentials is required.\n\nEnter new username:");
+            return this.out("\nPlease change device default username AND password.\nChange of credentials is required.\nPlease note that the new password must comply to the following password complexity rules:\n\t1. The password must be at least 8 characters long.\n\t7. The password cannot contain a password that is part of a predefined list of breached or dictionary based passwords.\n\nEnter new username:");
           }
           this.state = "cli";
           this.priv = !this.o.userMode;
