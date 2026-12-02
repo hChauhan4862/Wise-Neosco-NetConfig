@@ -1,16 +1,16 @@
 /**
  * The ▾ menu next to "Read config": advanced actions on the connected switch.
- *   Sync time        – set the switch clock (and optionally its time zone) from this computer.
- *   Change login     – set a credential from the inventory on the switch, prove it works,
+ *   Sync time        – set the device clock (and optionally its time zone) from this computer.
+ *   Change login     – set a credential from the inventory on the device, prove it works,
  *                      then optionally delete the old user.             (app password)
- *   Factory reset    – erase the configuration and restart; the switch comes back with
+ *   Factory reset    – erase the configuration and restart; the device comes back with
  *                      cisco / cisco and the app disconnects.            (app password)
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CliSession, Login } from "../../core/cli/session";
 import type { DeviceConfig } from "../../core/config/model";
-import { factoryResetSteps, localZoneName, newLoginProblems, offsetLabel, parseTimezone, timezoneCommand, userCommand, zoneName } from "../../core/cli/actions";
+import { factoryResetSteps, localZoneName, newLoginProblems, offsetLabel, parseTimezone, userCommand } from "../../core/cli/actions";
 import { changeCredential, syncClock } from "../../core/cli/deviceOps";
 import { Store } from "../../core/store";
 import { debug } from "../../platform/debuglog";
@@ -56,6 +56,17 @@ export function DeviceActions({
 }) {
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [clockReading, setClockReading] = useState<{ device: string; computer: Date } | null>(null);
+  const openClock = async () => {
+    setMenu(false);
+    const ok = await run("Reading device time…", async (session) => {
+      await session.ready();
+      const output = await session.run("show clock", 15_000);
+      const device = output.split("\n").find(line => /\b\d{1,2}:\d{2}:\d{2}\b/.test(line))?.trim();
+      setClockReading({ device: device || "Unavailable", computer: new Date() });
+    });
+    if (ok) setDialog("clock");
+  };
   const box = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -101,13 +112,13 @@ export function DeviceActions({
     setMenu(false);
     setDialog(d);
   };
-  const host = read?.cfg.hostname ?? "the switch";
+  const host = read?.cfg.hostname ?? "the device";
 
   return (
     <div className="menu-wrap" ref={box}>
       <button
         className="primary split-more"
-        aria-label="Advanced switch actions"
+        aria-label="Advanced device actions"
         aria-haspopup="menu"
         aria-expanded={menu}
         title="Advanced: sync time, change login, factory reset"
@@ -119,9 +130,9 @@ export function DeviceActions({
         createPortal(
         <div className="menu" role="menu" ref={pop} style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}>
           {!enabled && <p className="menu-note muted small">{ready ? "Read the configuration first." : "Connect and log in first."}</p>}
-          <button role="menuitem" disabled={!enabled} onClick={() => open("clock")}>
+          <button role="menuitem" disabled={!enabled} onClick={() => void openClock()}>
             <b>Sync time…</b>
-            <span className="muted small">Set the switch clock from this computer</span>
+            <span className="muted small">Set the device clock from this computer</span>
           </button>
           <button role="menuitem" disabled={!enabled} onClick={() => open("login")}>
             <b>Change login…</b>
@@ -135,9 +146,10 @@ export function DeviceActions({
         </div>,
         document.body,
       )}
-      {dialog === "clock" && read && (
+      {dialog === "clock" && read && clockReading && (
         <ClockDialog
           read={read}
+          reading={clockReading}
           onClose={() => setDialog(null)}
           onRun={(setZone) => {
             setDialog(null);
@@ -213,7 +225,7 @@ function Identity({ read }: { read: ReadInfo }) {
     <table className="grid compact kv ident-table">
       <tbody>
         <tr>
-          <th>Switch</th>
+          <th>Device</th>
           <td>
             <b>{read.cfg.hostname ?? "—"}</b> · {read.identity.model ?? "model?"} · SN {read.identity.serial ?? "?"}
           </td>
@@ -252,57 +264,45 @@ function useAdminPassword() {
   return { field, check, filled: pw.length > 0, checking };
 }
 
-function ClockDialog({ read, onClose, onRun }: { read: ReadInfo; onClose: () => void; onRun: (zone: { name: string; minutesEast: number } | null) => void }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const local = -now.getTimezoneOffset();
+function ClockDialog({ read, reading, onClose, onRun }: {
+  read: ReadInfo;
+  reading: { device: string; computer: Date };
+  onClose: () => void;
+  onRun: (zone: { name: string; minutesEast: number } | null) => void;
+}) {
   const current = parseTimezone(read.running);
-  const [setZone, setSetZone] = useState(current?.minutesEast !== local);
-  const [name, setName] = useState(() => zoneName(localZoneName() || (current?.minutesEast === local ? current.name : "") || "LOC"));
-  const offset = setZone ? local : (current?.minutesEast ?? 0);
-  const shown = new Date(now.getTime() + offset * 60_000);
+  const localOffset = -reading.computer.getTimezoneOffset();
+  const different = (current?.minutesEast ?? 0) !== localOffset;
+  const [syncZone, setSyncZone] = useState(different);
+  const submit = () => {
+    const now = new Date();
+    onRun(different && syncZone ? { name: localZoneName(now) || "LOC", minutesEast: -now.getTimezoneOffset() } : null);
+  };
   return (
-    <Modal title={`Sync time on ${read.cfg.hostname ?? "the switch"}`} onClose={onClose} onSubmit={() => onRun(setZone ? { name, minutesEast: local } : null)}>
+    <Modal title="Sync device time" onClose={onClose} onSubmit={submit}>
       <table className="grid compact kv">
         <tbody>
+          <tr><th>Device time</th><td>{reading.device}</td></tr>
+          <tr><th>This computer</th><td>{reading.computer.toLocaleString()} ({offsetLabel(localOffset)})</td></tr>
           <tr>
-            <th>This computer</th>
+            <th>Device time zone</th>
             <td>
-              {now.toLocaleString()} ({offsetLabel(local)})
+              <div className="clock-zone">
+                <span>{current ? `${current.name} (${offsetLabel(current.minutesEast)})` : "UTC"}</span>
+                {different && <label className="check">
+                  <input className="clock-zone-toggle" type="checkbox" role="switch" checked={syncZone} onChange={e => setSyncZone(e.target.checked)} />
+                  Sync time zone
+                </label>}
+              </div>
             </td>
-          </tr>
-          <tr>
-            <th>Switch time zone</th>
-            <td>{current ? `${current.name} (${offsetLabel(current.minutesEast)})` : "none set: the switch runs on UTC"}</td>
           </tr>
         </tbody>
       </table>
-      <label className="check">
-        <input type="checkbox" checked={setZone} onChange={(e) => setSetZone(e.target.checked)} /> Set the switch time zone to {offsetLabel(local)} (saved in its configuration)
-      </label>
-      {setZone && (
-        <label className="zone-name">
-          <span>Zone name (up to 4 letters)</span>
-          <input value={name} maxLength={4} onChange={(e) => setName(zoneName(e.target.value))} placeholder="IST" />
-        </label>
-      )}
-      <p className="muted small">
-        The switch clock is set to <b>{shown.toLocaleString(undefined, { timeZone: "UTC" })}</b>
-        {offset === 0 ? " UTC" : ` ${offsetLabel(offset)}`}, the moment you click. Commands:
-      </p>
-      <pre className="cmds">
-        {[setZone ? `configure terminal\n ${timezoneCommand(read.cfg.family, name, local)}\nend` : null, `clock set …`, setZone ? "copy running-config startup-config" : null]
-          .filter(Boolean)
-          .join("\n")}
-      </pre>
       <div className="actions">
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button className="primary" disabled={setZone && !name}>
+        <button className="primary">
           Set time
         </button>
       </div>
@@ -339,7 +339,7 @@ function LoginDialog({
     onRun(next, [...remove].filter((u) => others.includes(u)));
   };
   return (
-    <Modal title={`Change login on ${read.cfg.hostname ?? "the switch"}`} onClose={onClose} onSubmit={() => void submit()}>
+    <Modal title={`Change login on ${read.cfg.hostname ?? "the device"}`} onClose={onClose} onSubmit={() => void submit()}>
       <Identity read={read} />
       {credentials.length === 0 ? (
         <p className="banner warn">Add a credential under Inventory → Credentials first.</p>
@@ -358,7 +358,7 @@ function LoginDialog({
       {next && problems.length > 0 && (
         <div className="banner bad">
           <span>
-            The switch would refuse this password: {problems[0]} Change it under Inventory → Credentials.
+            The device would refuse this password: {problems[0]} Change it under Inventory → Credentials.
           </span>
         </div>
       )}
@@ -367,7 +367,7 @@ function LoginDialog({
         <fieldset className="remove-users">
           <legend>
             {current && next.username !== current
-              ? `The switch now logs in as “${current}”. Delete it once “${next.username}” works?`
+              ? `The device now logs in as “${current}”. Delete it once “${next.username}” works?`
               : "Delete other users once the new login works?"}
           </legend>
           {others.map((u) => (
@@ -421,11 +421,11 @@ function ResetDialog({ read, onClose, onRun }: { read: ReadInfo; onClose: () => 
     if (await admin.check()) onRun(backup);
   };
   return (
-    <Modal title={`Factory reset ${read.cfg.hostname ?? "the switch"}`} danger onClose={onClose} onSubmit={() => void submit()}>
+    <Modal title={`Factory reset ${read.cfg.hostname ?? "the device"}`} danger onClose={onClose} onSubmit={() => void submit()}>
       <Identity read={read} />
       <div className="banner bad">
         <span>
-          Erases the <b>whole configuration</b> (VLANs, ports, IP addresses, users) and restarts the switch. It comes back with the factory login <b>cisco / cisco</b>;
+          Erases the <b>whole configuration</b> (VLANs, ports, IP addresses, users) and restarts the device. It comes back with the factory login <b>cisco / cisco</b>;
           the app disconnects and does not log in again or set a new login.
         </span>
       </div>
@@ -439,7 +439,7 @@ function ResetDialog({ read, onClose, onRun }: { read: ReadInfo; onClose: () => 
           Cancel
         </button>
         <button className="danger" disabled={!admin.filled || admin.checking}>
-          {admin.checking ? "Checking…" : "Reset switch"}
+          {admin.checking ? "Checking…" : "Reset device"}
         </button>
       </div>
     </Modal>

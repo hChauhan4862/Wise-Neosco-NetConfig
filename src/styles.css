@@ -2279,3 +2279,15 @@ ins {
   .export-pill .pill-text { display: inline; }
   .export-age-label { display: none; }
 }
+
+.clock-zone { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.clock-zone .clock-zone-toggle {
+  appearance: none; width: 30px; height: 18px; min-height: 0; padding: 2px;
+  border: 1px solid currentColor; border-radius: 12px; cursor: pointer;
+  background: var(--surface); color: var(--muted);
+}
+.clock-zone-toggle::before {
+  content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: currentColor;
+}
+.clock-zone .clock-zone-toggle:checked { background: var(--accent); color: var(--surface); }
+.clock-zone-toggle:checked::before { transform: translateX(12px); }
