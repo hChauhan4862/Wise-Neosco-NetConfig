@@ -4,11 +4,9 @@
  */
 import { te, type Link } from "./link";
 
-export type Mode = "user" | "privileged" | "config";
-export interface Prompt {
-  host: string;
-  mode: Mode;
-}
+export { clean, parsePrompt, promptCovered, type Mode, type Prompt } from "./text";
+import { clean, parsePrompt, promptCovered, type Mode, type Prompt } from "./text";
+import { classify, loggedIn, watchOf, type ConsoleState } from "./console";
 
 export interface Login {
   name: string;
@@ -23,52 +21,6 @@ export class CliError extends Error {
   ) {
     super(message);
   }
-}
-
-/** `SW>`, `SW#`, `SW(config-if)#` at the end of a line. */
-export function parsePrompt(line: string): Prompt | null {
-  const l = line.trimEnd();
-  const last = l.slice(-1);
-  if (last !== "#" && last !== ">") return null;
-  const body = l.slice(0, -1);
-  let host = body;
-  let mode: Mode = last === "#" ? "privileged" : "user";
-  const i = body.indexOf("(");
-  if (i >= 0) {
-    if (!body.endsWith(")") || !body.slice(i).startsWith("(config")) return null;
-    host = body.slice(0, i);
-    mode = "config";
-  }
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(host)) return null;
-  return { host, mode };
-}
-
-/** Strip ANSI escapes, CR, BEL, NUL; apply backspaces. */
-export function clean(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\x1b") {
-      if (text[i + 1] === "[") {
-        i += 2;
-        while (i < text.length && !(text[i] >= "@" && text[i] <= "~")) i++;
-      } else i++;
-    } else if (c === "\b") out = out.slice(0, -1);
-    else if (c !== "\r" && c !== "\0" && c !== "\x07") out += c;
-  }
-  return out;
-}
-
-/**
- * A switch's own log message can be printed on top of its prompt, and the prompt is not
- * printed again ("sw(config)#02-Dec-2026 21:34:12 %TIMEMANAGE-N-CLOCKUPDATE: …" and then
- * nothing). True when the last non-empty line starts with a prompt followed by text.
- */
-export function promptCovered(buf: string): boolean {
-  const lines = buf.split("\n");
-  if (lines[lines.length - 1].trim() !== "") return false;
-  const last = [...lines].reverse().find((l) => l.trim() !== "");
-  return !!last && /^[A-Za-z0-9._-]{1,64}(?:\(config[^)]*\))?[#>]\s*\S/.test(last.trim());
 }
 
 const ERROR_MARKERS = ["% Invalid", "% Incomplete", "% Ambiguous", "% Unrecognized", "% Bad", "% Unknown", "% Error", "Error:", "ERROR:"];
@@ -99,6 +51,28 @@ export interface LoginResult {
    * survives a reboot. "saved" = the app saved the config; null = no change happened.
    */
   persisted: "already" | "saved" | "failed" | null;
+  /** The person typed the login in the console (the app did not). */
+  manual?: boolean;
+}
+
+/** How a login is answered: from fixed credentials (`login`) or by asking the person (ConnectPage). */
+export interface LoginPolicy {
+  /** The switch asks for a login. Return the credential to type, or null to let the person type. */
+  credential(ctx: { rejected: Login | null; reason: string | null }): Promise<Login | null>;
+  /**
+   * The switch forces a new username and password. Return the (confirmed) credential to set,
+   * or null to let the person type. `keepUsername`: the username was already typed.
+   */
+  newCredential(ctx: { step: "username" | "password"; rejected: string | null; keepUsername: string | null; current: Login | null }): Promise<Login | null>;
+  /** The person typed in the console just now: wait for them. */
+  userActive?(): boolean;
+  onState?(s: ConsoleState): void;
+  /** Give up after this long; without it, wait (booting can take minutes) until cancelled or closed. */
+  timeoutMs?: number;
+  cancelled?(): boolean;
+  reauthenticate?: boolean;
+  /** Text the console printed before this session listened (e.g. while finding the baud rate). */
+  seed?: string;
 }
 
 export interface LoginOptions {
@@ -124,6 +98,9 @@ export class CliSession {
   private offs: (() => void)[] = [];
   prompt: Prompt | null = null;
   private dec = new TextDecoder();
+  /** Number of chunks received, and when the last one came. */
+  private rx = 0;
+  private lastDataAt = Date.now();
   /** Buffer length at the last Enter sent for a covered prompt (one nudge per message). */
   private coveredLen = -1;
 
@@ -131,6 +108,8 @@ export class CliSession {
     this.offs.push(
       link.onData((d) => {
         this.buf += clean(this.dec.decode(d, { stream: true }));
+        this.rx++;
+        this.lastDataAt = Date.now();
         this.wake();
       }),
       link.onClose((r) => {
@@ -258,163 +237,283 @@ export class CliSession {
    * reset credential is set instead. Ends in privileged mode with paging off.
    */
   async login(o: LoginOptions): Promise<LoginResult> {
-    // Specific questions first: "enter new user name" also contains "user name:".
-    const Q = [
-      "initial configuration dialog",
-      "[yes/no]",
-      "press return",
-      "new user name",
-      "new username",
-      "enter old password",
-      "enter new password",
-      "confirm new password",
-      "change the password",
-      "user name:",
-      "username:",
-      "login:",
-      "password:",
-    ] as const;
-    const end = Date.now() + (o.timeoutMs ?? 120_000);
-    let current: Login = o.login;
-    let changed = false;
-    let userSent = false;
-    let blind = 0;
-    let triesForCurrent = 0;
+    let asked = 0;
+    return this.loginWith({
+      timeoutMs: o.timeoutMs ?? 120_000,
+      reauthenticate: o.reauthenticate,
+      credential: async ({ rejected, reason }) => {
+        if (rejected || asked++ > 0) {
+          const who = rejected ?? o.login;
+          throw new CliError(
+            `The switch rejected “${who.name}” (user ${who.username})${reason ? `: ${reason}` : ""}. Pick another credential and try again.`,
+            "rejected",
+          );
+        }
+        return o.login;
+      },
+      newCredential: async ({ rejected, step }) => {
+        if (!o.reset)
+          throw new CliError(
+            "This switch forces a new username and password, but no credential is marked “Use for Reset”. Mark one in Credentials and connect again.",
+            "no-reset",
+          );
+        const problem = o.checkReset?.(o.reset);
+        if (problem) throw new CliError(`The reset credential “${o.reset.name}” does not meet the switch rules: ${problem}`, "no-reset");
+        if (rejected)
+          throw new CliError(
+            step === "username"
+              ? `The switch did not accept the reset username “${o.reset.username}”: ${rejected}.`
+              : `The switch did not accept the password of the reset credential “${o.reset.name}”: ${rejected}.`,
+            "rejected",
+          );
+        return o.reset;
+      },
+    });
+  }
+
+  /**
+   * Log in by reacting to what the console shows (see console.ts): waits while the switch
+   * boots, answers baud-rate detection and "press Enter" prompts, asks `p` for a credential
+   * at the login prompt and for a confirmed new one when the switch forces a change.
+   * Never presses keys during the boot or in a boot menu. Ends logged in, privileged when
+   * possible, with paging off.
+   */
+  async loginWith(p: LoginPolicy): Promise<LoginResult> {
+    if (p.seed) this.buf = clean(p.seed) + this.buf;
+    const interactive = p.timeoutMs === undefined;
+    const end = interactive ? Infinity : Date.now() + p.timeoutMs!;
+    let current: Login | null = null;
+    let used: Login | null = null;
+    let next: Login | null = null; // typed at the next username prompt without asking
+    let rejected: Login | null = null;
+    let reason: string | null = null;
+    let fresh: Login | null = null; // the new credential of a forced change
     let newUserSent = 0;
     let newPwSent = 0;
-    let lastReply = "";
+    let changed = false;
     let pwTyped = 0;
     let wasLoggedIn = false;
-    const needReset = (): Login => {
-      if (!o.reset)
-        throw new CliError(
-          "This switch forces a new username and password, but no credential is marked “Use for Reset”. Mark one in Credentials and connect again.",
-          "no-reset",
-        );
-      const p = o.checkReset?.(o.reset);
-      if (p) throw new CliError(`The reset credential “${o.reset.name}” does not meet the switch rules: ${p}`, "no-reset");
-      return o.reset;
-    };
-    let nudges = 0;
-    await this.send("\r");
-    for (;;) {
-      if (Date.now() > end) throw new CliError("The switch kept asking questions for too long.", "timeout");
-      let r: { out: string; q: string | null };
-      try {
-        r = await this.readUntil(4000, Q);
-      } catch (e) {
-        if (e instanceof CliError && e.code === "timeout" && nudges < 6) {
-          nudges++;
-          // C1300 after a logout: "Console baud-rate auto detection is enabled,
-          // press Enter twice to complete the detection process".
-          if (/press enter twice/i.test(this.buf)) {
-            this.buf = "";
-            await this.send("\r");
-            await new Promise((x) => setTimeout(x, 400));
-          }
-          await this.send("\r");
-          continue;
-        }
-        if (e instanceof CliError && e.code === "timeout")
-          throw new CliError("No answer from the switch. Check the cable, port and baud rate.", "timeout");
-        throw e;
-      }
-      const fail = r.out
+    let manual = false;
+    let sentUser = false; // a username was typed; its password comes next
+    let awaiting = false; // a password was typed; waiting for the result
+    let blind = 0;
+    let handled = -1; // this.rx at the last answer: one answer per prompt
+    let lastWake = 0;
+    let wakes = 0;
+    let lastKind = "";
+    const failLine = () =>
+      this.buf
         .split("\n")
         .map((l) => l.trim())
         .reverse()
-        .find((l) => /fail|invalid|bad |denied|incorrect|not match|does not meet|weak|rule/i.test(l));
-      if (fail) lastReply = fail;
-      switch (r.q) {
-        case null:
-          if (pwTyped === 0 && o.reauthenticate && !wasLoggedIn) {
-            // Already logged in (an earlier session never logged out): log out first.
+        .find((l) => /fail|invalid|bad |denied|incorrect|not match|does not meet|weak|rule|blocked/i.test(l)) ?? null;
+    const rejectNow = () => {
+      if (!awaiting) return;
+      awaiting = false;
+      rejected = current;
+      reason = failLine();
+    };
+    const answer = async (text: string) => {
+      handled = this.rx;
+      await this.send(text);
+    };
+    for (;;) {
+      if (p.cancelled?.()) throw new CliError("Login stopped.", "other");
+      if (this.closed) throw new CliError(`The connection closed: ${this.closed}`, "closed");
+      if (Date.now() > end)
+        throw new CliError(
+          wakes > 0 && lastKind === "unknown" ? "No answer from the switch. Check the cable, port and baud rate." : "The switch did not get to a login prompt in time.",
+          "timeout",
+        );
+      if (this.buf.length > 12_000) this.buf = this.buf.slice(-8000);
+      const st = classify(this.buf);
+      if (st.kind !== lastKind) {
+        lastKind = st.kind;
+        p.onState?.(st);
+      }
+      const quiet = Date.now() - this.lastDataAt;
+      const isNew = this.rx !== handled;
+      // Act on a prompt only once the switch has gone quiet (it may still be printing).
+      const settled = quiet >= 250;
+      const wait = () => this.waitData(250);
+
+      switch (st.kind) {
+        case "cli": {
+          if (!settled || !isNew) break;
+          if (pwTyped === 0 && p.reauthenticate && !wasLoggedIn && !manual) {
+            // Still logged in from an earlier session: log out, so the login is really tested.
             wasLoggedIn = true;
-            if (this.prompt?.mode === "config") {
-              await this.sendLine("end");
-              await this.readUntil(10_000);
+            if (st.prompt.mode === "config") {
+              await answer("end\r");
+              await this.waitData(600);
             }
-            await this.sendLine("exit");
-            nudges = 0;
-            userSent = false;
-            blind = 0;
+            await answer("exit\r");
             continue;
+          }
+          this.prompt = st.prompt;
+          this.buf = "";
+          const login = current ?? used;
+          if (login) await this.enable(login);
+          await this.pagingOff();
+          const persisted = changed && this.prompt?.mode === "privileged" && current ? await this.persistUser(current.username) : null;
+          const none: Login = { name: "", username: "", password: "" };
+          return {
+            hostname: this.prompt?.host ?? "",
+            mode: this.prompt?.mode ?? "user",
+            credential: current ?? none,
+            usedLogin: used ?? none,
+            changed,
+            persisted,
+            verified: pwTyped > 0 && !manual,
+            wasLoggedIn,
+            manual,
+          };
+        }
+        case "cli-covered":
+          if (settled && isNew) await answer("\r");
+          break;
+        case "autobaud":
+          if (settled && isNew) {
+            await answer("\r");
+            await new Promise((r) => setTimeout(r, 400));
+            await this.send("\r");
           }
           break;
-        case "initial configuration dialog":
-        case "[yes/no]":
-          await this.sendLine("no");
-          continue;
-        case "press return":
-          await this.send("\r");
-          continue;
-        case "new user name":
-        case "new username": {
-          const reset = needReset();
-          if (++newUserSent > 1)
-            throw new CliError(`The switch did not accept the reset username “${reset.username}”${lastReply ? `: ${lastReply}` : ""}.`, "rejected");
-          await this.sendLine(reset.username);
-          continue;
-        }
-        case "enter old password":
-          await this.sendLine(current.password);
-          continue;
-        case "enter new password": {
-          const reset = needReset();
-          pwTyped++;
-          if (++newPwSent > 1)
-            throw new CliError(`The switch did not accept the password of the reset credential “${reset.name}”${lastReply ? `: ${lastReply}` : ""}.`, "rejected");
-          await this.sendLine(reset.password);
-          continue;
-        }
-        case "confirm new password": {
-          const reset = needReset();
-          await this.sendLine(reset.password);
-          changed = true;
-          current = reset;
-          triesForCurrent = 0;
-          continue;
-        }
-        case "change the password":
-          await this.sendLine("Y");
-          continue;
-        case "user name:":
-        case "username:":
-        case "login:":
-          if (triesForCurrent >= 1)
-            throw new CliError(
-              `The switch rejected “${current.name}” (user ${current.username})${lastReply ? `: ${lastReply}` : ""}. Pick another credential and try again.`,
-              "rejected",
-            );
-          blind = 0;
-          userSent = true;
-          await this.sendLine(current.username);
-          continue;
-        case "password:":
-          if (!userSent && blind === 0) {
-            // The wake-up Enter may have answered a pending "User Name:". Send an
-            // empty password so the switch asks again, without spending a real one.
-            blind++;
-            await this.send("\r");
-            continue;
+        case "press-enter":
+          if (settled && isNew) {
+            if (st.afterFailure) rejectNow();
+            await answer("\r");
           }
-          if (!userSent && triesForCurrent >= 1)
-            throw new CliError(
-              `The switch rejected the password of “${current.name}”${lastReply ? `: ${lastReply}` : ""}. Pick another credential and try again.`,
-              "rejected",
-            );
-          triesForCurrent++;
+          break;
+        case "setup-dialog":
+          if (settled && isNew) await answer(`${st.answer}\r`);
+          break;
+        case "change-question":
+          if (settled && isNew) await answer("Y\r");
+          break;
+        case "username": {
+          if (!settled || !isNew) break;
+          if (awaiting || st.afterFailure) rejectNow();
+          sentUser = false;
+          if (manual || p.userActive?.()) break;
+          let cred: Login | null = next;
+          if (!cred) {
+            const askedAt = this.rx;
+            cred = await p.credential({ rejected, reason });
+            if (!cred) {
+              manual = true;
+              break;
+            }
+            rejected = null;
+            reason = null;
+            // The switch printed something while the person chose (the prompt may have
+            // timed out): look again, and type it at the next username prompt.
+            if (this.rx !== askedAt) {
+              next = cred;
+              continue;
+            }
+          }
+          next = null;
+          current = cred;
+          used ??= cred;
+          sentUser = true;
+          await answer(`${cred.username}\r`);
+          break;
+        }
+        case "password": {
+          if (!settled || !isNew) break;
+          if (sentUser && current) {
+            sentUser = false;
+            awaiting = true;
+            pwTyped++;
+            await answer(`${current.password}\r`);
+          } else if (manual || p.userActive?.()) {
+            break;
+          } else if (blind < 2) {
+            // A password prompt nobody typed a username for (left over, or the wake-up Enter
+            // answered "User Name:"): an empty password brings the username prompt back.
+            if (awaiting) rejectNow();
+            blind++;
+            await answer("\r");
+          } else manual = true;
+          break;
+        }
+        case "old-password":
+          if (!settled || !isNew || manual) break;
+          if (current) await answer(`${current.password}\r`);
+          else manual = true;
+          break;
+        case "new-username": {
+          if (!settled || !isNew || manual) break;
+          awaiting = false;
+          const refused = newUserSent > 0 ? (failLine() ?? "refused") : null;
+          if (!fresh || refused) {
+            fresh = await p.newCredential({ step: "username", rejected: refused, keepUsername: null, current });
+            if (!fresh) {
+              manual = true;
+              break;
+            }
+          }
+          newUserSent++;
+          await answer(`${fresh.username}\r`);
+          break;
+        }
+        case "new-password": {
+          if (!settled || !isNew || manual) break;
+          awaiting = false;
+          const refused = st.afterFailure || newPwSent > 0 ? (failLine() ?? "refused") : null;
+          if (!fresh || refused) {
+            const keep: string | null = fresh?.username ?? null;
+            const chosen: Login | null = await p.newCredential({ step: "password", rejected: refused, keepUsername: keep, current });
+            if (!chosen) {
+              manual = true;
+              break;
+            }
+            fresh = chosen;
+          }
+          newPwSent++;
+          await answer(`${fresh.password}\r`);
+          break;
+        }
+        case "confirm-password":
+          if (!settled || !isNew || manual || !fresh) break;
+          await answer(`${fresh.password}\r`);
+          changed = true;
+          current = fresh;
+          next = fresh; // some switches ask for the new login right away
           pwTyped++;
-          userSent = false;
-          await this.sendLine(current.password);
-          continue;
+          break;
+        case "locked-out":
+          if (!interactive) throw new CliError(`The switch blocks logins for now: ${st.text}`, "rejected");
+          break;
+        case "boot-menu":
+          if (!interactive) throw new CliError("The switch is in its boot menu / ROMMON. Continue the boot in the console first.", "other");
+          break;
+        case "booting":
+          // Never type while it boots; only after a long silence (the CLI may be up without a prompt shown).
+          if (quiet > 30_000 && Date.now() - lastWake > 30_000) {
+            lastWake = Date.now();
+            wakes++;
+            await answer("\r");
+          }
+          break;
+        case "boot-countdown":
+        case "pager":
+        case "question":
+          break;
+        case "unknown":
+          // Nothing recognisable (a switch idle at its prompt prints nothing): one Enter after
+          // 2.5 s of silence (boot countdowns print every second, so none is interrupted),
+          // repeated slowly.
+          if (quiet > 2500 && Date.now() - lastWake > (wakes === 0 ? 0 : 8000) && !p.userActive?.() && !manual) {
+            lastWake = Date.now();
+            wakes++;
+            await answer("\r");
+          }
+          break;
       }
-      break;
+      await wait();
     }
-    await this.enable(current);
-    await this.pagingOff();
-    const persisted = changed && this.prompt?.mode === "privileged" ? await this.persistUser(current.username) : null;
-    return { hostname: this.prompt?.host ?? "", mode: this.prompt?.mode ?? "user", credential: current, usedLogin: o.login, changed, persisted, verified: pwTyped > 0, wasLoggedIn };
   }
 
   /**
@@ -547,6 +646,10 @@ export class CliSession {
 
   /** End the console session so the next user must log in; true when the switch confirmed it. */
   static async logout(link: Link): Promise<boolean> {
+    // Not logged in (login prompt, booting…): typing "end" / "exit" there would count as a
+    // failed login, so there is nothing to do.
+    const w = watchOf(link);
+    if (w && !loggedIn(w.state) && w.state.kind !== "unknown") return true;
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const dec = new TextDecoder();
     let seen = "";

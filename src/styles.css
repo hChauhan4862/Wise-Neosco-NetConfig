@@ -885,7 +885,9 @@ table.grid {
 .grid tbody tr:hover td {
   background: color-mix(in oklch, var(--row-hover) 45%, transparent);
 }
-.grid tr:last-child td {
+/* Inside a bordered box the box draws the bottom edge: no line under the last row (header and data cells alike). */
+.table-wrap > .grid tbody tr:last-child > td,
+.table-wrap > .grid tbody tr:last-child > th {
   border-bottom: none;
 }
 .grid tr.current td {
@@ -1346,13 +1348,6 @@ ins {
   background: var(--error-surface);
   border-color: var(--error);
 }
-.panel-toggle {
-  float: right;
-  padding: 1px 8px;
-  min-height: 24px;
-  font-size: var(--text-xs);
-  margin: -2px 0 0 8px;
-}
 .spinner {
   display: inline-block;
   width: 12px;
@@ -1408,9 +1403,16 @@ ins {
 .cfg-head {
   display: flex;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 12px;
   align-items: flex-start;
+}
+/* Title and hint wrap beside the Read config button (stacked on phones). */
+.cfg-title {
+  flex: 1;
+  min-width: 0;
+}
+.cfg-head > .split {
+  flex: none;
 }
 .cfg-tabs {
   margin-bottom: 0;
@@ -1438,9 +1440,15 @@ ins {
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
+.grid.kv td {
+  vertical-align: baseline;
+}
 .grid.kv th {
   position: static;
   width: 34%;
+  /* Same padding as the value cell, so label and value sit on one line. */
+  padding: 6px 10px;
+  vertical-align: baseline;
   background: transparent;
   border-bottom: 1px solid var(--line);
   font-weight: 600;
@@ -1529,9 +1537,15 @@ ins {
   .connect-sidebar {
     max-height: 230px;
   }
+  /* A fixed height: the console scrolls inside, the page does not grow with it. */
   .connect-main .term-box {
+    flex: none;
     min-height: 300px;
     height: 55vh;
+    height: 55svh;
+  }
+  .cfg-head {
+    flex-direction: column;
   }
 }
 
@@ -2192,4 +2206,58 @@ ins {
 }
 .admin-pw .error {
   color: var(--error-text);
+}
+
+/* ---------------------------------------------------------------- login popup */
+.login-ask-back {
+  z-index: 65;
+}
+.login-ask {
+  width: min(520px, 100%);
+}
+.cred-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+.cred-item {
+  display: flex;
+  flex-direction: row;
+  margin: 0;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.cred-item input {
+  margin-top: 3px;
+}
+.cred-item.active {
+  border-color: var(--accent);
+  background: var(--accent-surface);
+}
+.cred-item.unfit {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.cred-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-left: 6px;
+  color: var(--accent);
+}
+.cred-icon.bad {
+  color: var(--error-text);
+}
+.cred-item > span {
+  font-weight: 400;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+.cred-item small {
+  display: block;
 }

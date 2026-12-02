@@ -13,6 +13,8 @@ const termTheme = (dark: boolean) => {
 };
 
 export interface TerminalHandle {
+  /** Show bytes received before `attach` (e.g. while finding the baud rate). */
+  feed(bytes: Uint8Array): void;
   /** Show a link's output (call before anything else reads it). */
   attach(l: Link): () => void;
   /** Everything received and typed, for "Save log". */
@@ -23,12 +25,14 @@ export interface TerminalHandle {
 }
 
 /** A console view; forwards keystrokes to `link` when `interactive`. ⌘K / Ctrl+K calls `onClearKey`. */
-export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interactive: boolean; onClearKey?: () => void }>(function Terminal(
-  { link, interactive, onClearKey },
+export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interactive: boolean; onClearKey?: () => void; onInput?: () => void }>(function Terminal(
+  { link, interactive, onClearKey, onInput },
   ref,
 ) {
   const onClearRef = useRef(onClearKey);
   onClearRef.current = onClearKey;
+  const onInputRef = useRef(onInput);
+  onInputRef.current = onInput;
   const el = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm | null>(null);
   const logText = useRef("");
@@ -77,6 +81,7 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
     ro.observe(el.current!);
     const sub = t.onData((d) => {
       if (!interactiveRef.current || !linkRef.current) return;
+      onInputRef.current?.();
       // Enter sends CR only, like a serial terminal.
       void linkRef.current.write(d).catch(() => undefined);
     });
@@ -88,6 +93,11 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
   }, []);
 
   useImperativeHandle(ref, () => ({
+    feed: (bytes: Uint8Array) => {
+      if (!bytes.length) return;
+      logText.current += new TextDecoder().decode(bytes);
+      term.current?.write(bytes);
+    },
     attach: (l: Link) => {
       const dec = new TextDecoder();
       return l.onData((d) => {

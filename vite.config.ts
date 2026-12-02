@@ -16,5 +16,6 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 2000 },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // Simulated switches answer in real time (the login waits for silence), so allow 30 s per test.
+  test: { environment: "node", include: ["src/**/*.test.ts"], testTimeout: 30_000 },
 });

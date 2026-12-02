@@ -53,7 +53,7 @@ The desktop builds are not code-signed yet. The [release notes](.github/release-
 1. Open the app and **set a password**. It encrypts all data and cannot be recovered: forgetting it means erasing everything and importing your Excel backup.
 2. Create a site, then fill the inventory in the app or **Import / Export → Download template**, fill it in Excel, and import it.
 3. Add your logins under **Inventory → Credentials** and mark one **Use for Reset** for new switches.
-4. **Connect**: choose the credential and the port (or the IP for SSH), then *Connect*. The app logs in, reads the configuration and offers only the inventory switches of the connected model to pick from.
+4. **Connect**: choose the port (or the IP for SSH), then *Connect*. The app waits while a switch is still starting, and when the device asks for a login you pick the credential in a popup (or choose one on the form to use automatically). A new login that a factory-new switch requires is only set after you confirm it. The app then reads the configuration and offers only the inventory switches of the connected model to pick from.
 5. Open **Compare**, review the commands, **Apply**. Export Excel regularly: it is your backup.
 
 ## Security

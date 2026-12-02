@@ -45,7 +45,7 @@ describe("factory reset", () => {
     expect(sim.factoryResets).toBe(1);
     expect(sim.users).toEqual({ cisco: "cisco" });
     expect(out).toMatch(/Resetting device/);
-  });
+  }, 20_000);
 });
 
 describe("clock", () => {
@@ -93,7 +93,7 @@ describe("change credential", () => {
     expect(r.removed).toEqual(["hs"]);
     expect(sim.users).toEqual({ netops: next.password });
     expect(sim.startupUsers).toEqual(["netops"]);
-  });
+  }, 20_000);
 
   it("never removes the old user when the new login fails", async () => {
     const sim = new SimSwitch({ hostname: "SW", users: { hs: admin.password }, accept });

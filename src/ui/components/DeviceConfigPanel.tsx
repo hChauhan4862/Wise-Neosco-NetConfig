@@ -199,17 +199,17 @@ export function DeviceConfigPanel({
   const counts = { missing: diffs.filter((d) => d.kind === "missing").length, different: diffs.filter((d) => d.kind === "different").length, extra: diffs.filter((d) => d.kind === "extra").length };
 
   return (
-    <aside ref={panel} className="cfg-panel card" aria-label="Switch configuration">
+    <aside ref={panel} className="cfg-panel card" aria-label="Device configuration">
       <div className="cfg-head">
-        <div>
-          <b>Switch configuration</b>
+        <div className="cfg-title">
+          <b>Device configuration</b>
           <div className="muted small">
             {target ? (
               <>
                 Inventory: <b>{String(target.name)}</b> ({String(target.model ?? "?")})
               </>
             ) : (
-              read ? "Pick this switch in the list on the left to compare it with the inventory." : "Connect, then read the configuration: the list on the left then offers the switches of this model."
+              read ? "Pick this device in the list on the left to compare it with the inventory." : "Connect, then read the configuration: the list on the left then offers the devices of this model."
             )}
           </div>
         </div>

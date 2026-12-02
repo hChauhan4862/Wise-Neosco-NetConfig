@@ -57,21 +57,28 @@ export const BAUDS = [9600, 115200, 38400, 19200, 57600];
 
 /**
  * Open at each baud rate until the console answers with readable text.
- * `open(baud)` opens the port at that rate. Returns the link and the rate used.
+ * `open(baud)` opens the port at that rate. Each rate is first only listened to (a booting
+ * switch prints on its own, and a key at the wrong moment counts as a failed login or stops
+ * the boot); an Enter is sent only when the line stays silent. Returns the link, the rate,
+ * and what the switch printed meanwhile (`seen`, so a login prompt on screen is not missed).
  */
 export async function openAutoBaud(
   open: (baud: number) => Promise<Link>,
   bauds: number[] = BAUDS,
   listenMs = 1200,
-): Promise<{ link: Link; baud: number; answered: boolean }> {
+  quietMs = 800,
+): Promise<{ link: Link; baud: number; answered: boolean; seen: Uint8Array }> {
   let silent: number | null = null;
   for (const baud of bauds) {
     const link = await open(baud);
     const got: number[] = [];
     const off = link.onData((d) => got.push(...d));
     try {
-      await link.write("\r");
-      await new Promise((r) => setTimeout(r, listenMs));
+      await new Promise((r) => setTimeout(r, quietMs));
+      if (got.length === 0) {
+        await link.write("\r");
+        await new Promise((r) => setTimeout(r, listenMs));
+      } else await new Promise((r) => setTimeout(r, 200));
     } catch (e) {
       // Never leave a probe open: it would keep the port locked.
       off();
@@ -80,12 +87,15 @@ export async function openAutoBaud(
     }
     off();
     const bytes = Uint8Array.from(got);
-    if (bytes.length > 0 && readableScore(bytes) >= 0.85) return { link, baud, answered: true };
+    if (bytes.length > 0 && readableScore(bytes) >= 0.85) return { link, baud, answered: true, seen: bytes };
     // A silent console (switch still booting, or a pending prompt) at the first rate tried.
     if (bytes.length === 0 && silent === null) silent = baud;
     await link.close();
   }
   // Nothing readable: use the first silent rate, else the most common one.
   const baud = silent ?? bauds[0];
-  return { link: await open(baud), baud, answered: false };
+  return { link: await open(baud), baud, answered: false, seen: new Uint8Array() };
 }
+
+/** Try `first` (e.g. the rate that worked last time on this port), then the others. */
+export const baudOrder = (first: number | null): number[] => (first && BAUDS.includes(first) ? [first, ...BAUDS.filter((b) => b !== first)] : BAUDS);

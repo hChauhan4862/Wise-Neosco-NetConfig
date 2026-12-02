@@ -89,7 +89,7 @@ describe("login", () => {
     const sim = new SimSwitch({ hostname: "B2-OA-SW", users: { hs: "Neo#Plant-27x" }, loggedInAs: "hs", autobaud: true });
     expect(await CliSession.logout(sim)).toBe(true);
     const s = new CliSession(sim);
-    const r = await s.login({ login: { name: "HaengSung", username: "hs", password: "Neo#Plant-27x" }, reset, reauthenticate: true });
+    const r = await s.login({ login: { name: "Plant login", username: "hs", password: "Neo#Plant-27x" }, reset, reauthenticate: true });
     expect(r).toMatchObject({ hostname: "B2-OA-SW", verified: true });
   }, 30_000);
 

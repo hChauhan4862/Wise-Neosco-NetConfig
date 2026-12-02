@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CliSession, CliError, type Login } from "../../core/cli/session";
-import { openAutoBaud, type Link } from "../../core/cli/link";
-import { resetCredentialProblems } from "../../core/rules";
+import { CliSession, CliError, type Login, type LoginPolicy } from "../../core/cli/session";
+import { baudOrder, openAutoBaud, type Link } from "../../core/cli/link";
+import { ConsoleWatch, describeState, loggedIn as isLoggedIn, needsLogin, type ConsoleState } from "../../core/cli/console";
+import { LoginAsk, type Ask } from "../components/LoginAsk";
 import { DEFAULT_CREDENTIAL, isDefaultCredentialName, normKey, type Row } from "../../core/schema";
 import {
   capabilities,
@@ -43,7 +44,8 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const method = (["serial", "ssh", "telnet"].includes(methodParam) ? methodParam : "serial") as Method;
   const [switchName] = useParam("sw", "");
   const [credParam, setCredName] = useParam("cred", "");
-  const credName = creds.some((c) => c.name === credParam) ? credParam : String(creds[0]?.name ?? "");
+  // "" = ask when the device asks for a login (a popup), else that credential is used automatically.
+  const credName = creds.some((c) => c.name === credParam) ? credParam : "";
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [portParam, setPortParam] = useParam("port", "");
   const portId = portParam;
@@ -66,7 +68,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const [interactive, setInteractive] = useState(false);
   // Whether the app is driving the console (config panel).
   const [panelBusy, setPanelBusy] = useState(false);
-  const [showPanel, setShowPanel] = useFlag("cfgpanel", true);
   const [status, setStatusState] = useState<Status>({ kind: "idle", text: "Not connected." });
   const setStatus = (s: Status) => {
     debug("status", `${s.kind}: ${s.text}`);
@@ -76,6 +77,23 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const [loggedIn, setLoggedIn] = useState<Login | null>(null);
   const term = useRef<TerminalHandle>(null);
   const cleanup = useRef<(() => void)[]>([]);
+  // What the console shows (login prompt, booting, logged in…), for the whole connection.
+  const watchRef = useRef<ConsoleWatch | null>(null);
+  // The popup asking for a credential (or a new login), and how to answer it.
+  const [ask, setAskState] = useState<Ask | null>(null);
+  const askRef = useRef<Ask | null>(null);
+  const setAsk = (a: Ask | null) => {
+    askRef.current = a;
+    setAskState(a);
+  };
+  // Used without asking when the device asks again on this connection (it logged out or restarted).
+  const lastGood = useRef<Login | null>(null);
+  const loginGen = useRef(0);
+  const loginRunning = useRef(false);
+  const panelBusyRef = useRef(false);
+  panelBusyRef.current = panelBusy;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   // The connected switch as it describes itself (after the configuration is read). The
   // inventory switch is picked only then, from the switches of that model; ?sw=… from
@@ -125,6 +143,11 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   /** `logout: false` when the switch is restarting anyway (after a factory reset). */
   const disconnect = async (logout = true) => {
+    // Stop a login in progress and close its popup.
+    loginGen.current++;
+    askRef.current?.resolve(null);
+    setAsk(null);
+    lastGood.current = null;
     for (const f of cleanup.current) f();
     cleanup.current = [];
     const l = linkRef.current;
@@ -134,29 +157,64 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     // Forget the switch: what was read and which inventory switch it was.
     setDevice(null);
     if (getParam("sw")) setParams({ sw: null });
-    if (!l) return null;
-    // A serial console stays logged in after the cable is closed: log out first.
-    const loggedOut = logout && l.kind === "serial" ? await CliSession.logout(l) : null;
+    const w = watchRef.current;
+    watchRef.current = null;
+    if (!l) {
+      w?.dispose();
+      return null;
+    }
+    // A serial console stays logged in after the cable is closed: log out first, but only
+    // when it is logged in (at a login prompt, "end" / "exit" would count as a failed login).
+    const st = w?.state;
+    const needed = logout && l.kind === "serial" && (!st || isLoggedIn(st) || st.kind === "unknown");
+    const loggedOut = needed ? await CliSession.logout(l) : null;
+    w?.dispose();
     await l.close().catch(() => undefined);
     return loggedOut;
   };
 
   disconnectRef.current = disconnect;
 
+  /** Ask the person (popup on the Connect page). */
+  const askUser = <T,>(make: (resolve: (v: T) => void) => Ask): Promise<T> =>
+    new Promise<T>((resolve) => {
+      const a = make((v) => {
+        if (askRef.current === a) setAsk(null);
+        resolve(v);
+      });
+      setAsk(a);
+      if (!visibleRef.current) app.toast("The device asks for a login: open Connect.");
+    });
+
   const connect = async () => {
     await disconnect();
-    const login = credential(credName);
-    if ((autoLogin || method === "ssh") && !login) return setStatus({ kind: "error", text: "Pick a credential first (add one under Inventory → Credentials)." });
+    let login = credName ? credential(credName) : null;
+    // SSH logs in while connecting: ask first.
+    if (method === "ssh" && !login) {
+      const r = await askUser<{ l: Login | null }>((resolve) => ({ kind: "login", rejected: null, reason: null, resolve: (l) => resolve({ l }) }));
+      if (!r.l) return;
+      login = r.l;
+    }
     setStatus({ kind: "busy", text: "Opening the connection…" });
     let l: Link;
+    let seen: Uint8Array = new Uint8Array();
     try {
-      l = await open(login);
+      ({ link: l, seen } = await open(login));
     } catch (e) {
       return setStatus({ kind: "error", text: (e as Error).message || String(e) });
     }
+    // What the switch printed while the baud rate was found is shown and used (a login prompt on screen).
+    term.current?.feed(seen);
+    const seedText = new TextDecoder().decode(seen);
+    watchRef.current = new ConsoleWatch(l, seedText);
     cleanup.current.push(term.current!.attach(l));
     cleanup.current.push(
       l.onClose((reason) => {
+        loginGen.current++;
+        askRef.current?.resolve(null);
+        setAsk(null);
+        watchRef.current?.dispose();
+        watchRef.current = null;
         setInteractive(false);
         setLoggedIn(null);
         setLink(null);
@@ -166,88 +224,164 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
       }),
     );
     setLink(l);
+    // Typing is always possible: the app waits while you type.
+    setInteractive(true);
     term.current?.note(`Connected ${l.label}`);
     if (!autoLogin) {
-      setInteractive(true);
       setStatus({ kind: "ok", text: `Connected ${l.label}. Type in the console.` });
       term.current?.focus();
       return;
     }
-    setStatus({ kind: "busy", text: `Logging in with “${login!.name}”…` });
+    // Later login prompts on this connection (the switch logged out or restarted): log in again.
+    const w = watchRef.current;
+    cleanup.current.push(
+      w.onChange((st) => {
+        if (needsLogin(st) && !loginRunning.current && !panelBusyRef.current && linkRef.current === l) void runLogin(l, "", login, false);
+      }),
+    );
+    await runLogin(l, seedText, login, true);
+  };
+
+  /**
+   * Log in by reacting to what the console shows: waits while the switch boots, asks which
+   * credential to use when it asks for a login (or uses the one chosen on the form), and
+   * asks to confirm a new login when the switch forces one.
+   */
+  const runLogin = async (l: Link, seed: string, fixed: Login | null, first: boolean) => {
+    if (loginRunning.current) return;
+    loginRunning.current = true;
+    const gen = ++loginGen.current;
     const session = new CliSession(l);
+    let fixedUsed = false;
+    let again = true;
+    const loginKinds: ConsoleState["kind"][] = ["username", "password", "new-username", "new-password", "confirm-password"];
+    const policy: LoginPolicy = {
+      seed,
+      // A serial console still logged in from earlier is logged out first, so the login is really tested.
+      reauthenticate: first && l.kind === "serial",
+      userActive: () => watchRef.current?.userActive() ?? false,
+      cancelled: () => loginGen.current !== gen || linkRef.current !== l,
+      onState: (st) => {
+        if (loginKinds.includes(st.kind)) return;
+        const warn = st.kind === "locked-out" || st.kind === "boot-menu";
+        if (st.kind === "cli" || st.kind === "cli-covered") return;
+        setStatus({ kind: warn ? "warn" : "busy", text: describeState(st) });
+      },
+      credential: async ({ rejected, reason }) => {
+        if (!rejected) {
+          if (lastGood.current) return lastGood.current;
+          if (fixed && !fixedUsed) {
+            fixedUsed = true;
+            setStatus({ kind: "busy", text: `Logging in with “${fixed.name}”…` });
+            return fixed;
+          }
+        } else if (lastGood.current?.name === rejected.name) lastGood.current = null;
+        setStatus({
+          kind: "warn",
+          text: rejected ? `“${rejected.name}” was refused. Choose another credential, or type it in the console.` : "The device asks for a login: choose a credential, or type it in the console.",
+        });
+        const r = await askUser<{ l: Login | null; again: boolean }>((resolve) => ({
+          kind: "login",
+          rejected,
+          reason,
+          resolve: (x, a) => resolve({ l: x, again: a ?? true }),
+        }));
+        again = r.again;
+        if (!r.l) setStatus({ kind: "ok", text: "Type the username and password in the console. The app waits." });
+        else setStatus({ kind: "busy", text: `Logging in with “${r.l.name}”…` });
+        return r.l;
+      },
+      newCredential: async ({ step, rejected, keepUsername }) => {
+        setStatus({ kind: "warn", text: "The device requires a new username and password: confirm the login to set." });
+        const r = await askUser<Login | null>((resolve) => ({ kind: "new", step, rejected, keepUsername, resolve }));
+        if (!r) setStatus({ kind: "ok", text: "Type the new username and password in the console. The app waits." });
+        else setStatus({ kind: "busy", text: `Setting “${r.name}” (user ${r.username}) on the switch…` });
+        return r;
+      },
+    };
     try {
-      const resetLogin = reset ? credential(String(reset.name)) : null;
-      const r = await session.login({
-        login: login!,
-        reset: resetLogin,
-        checkReset: (x) => resetCredentialProblems(x.username, x.password)[0] ?? null,
-        reauthenticate: l.kind === "serial",
-      });
-      session.detach();
-      setInteractive(true);
-      setLoggedIn(r.credential);
+      const r = await session.loginWith(policy);
+      if (r.verified && again) lastGood.current = r.credential;
+      setLoggedIn(r.manual || !r.credential.name ? null : r.credential);
       const host = r.hostname || "the switch";
       const parts = r.changed
         ? [
-            `Logged in to ${host} with “${r.usedLogin.name}”. The switch forced a new username and password, so the reset credential “${r.credential.name}” (user ${r.credential.username}) was set on it.`,
+            `Logged in to ${host}. The device required a new username and password, so “${r.credential.name}” (user ${r.credential.username}) was set on it.`,
             r.persisted === "saved"
               ? "The configuration was saved, so the new login survives a reboot."
               : r.persisted === "already"
                 ? "The new login is already in the saved configuration."
                 : "Warning: the new login could not be confirmed in the saved configuration. Run “copy running-config startup-config” before rebooting.",
           ]
-        : r.verified
-          ? [
-              r.wasLoggedIn ? "The console was still logged in from an earlier session, so the app logged it out first." : "",
-              `Logged in to ${host} (${r.mode} mode) with “${r.credential.name}”.`,
-            ]
-          : [
-              `${host} gave a prompt without asking for a username or password (no console login is set on it), so “${r.credential.name}” was not checked and not recorded.`,
-            ];
-      const kind = r.changed ? (r.persisted === "failed" ? "error" : "ok") : r.verified ? "ok" : "warn";
+        : r.manual
+          ? [`Logged in to ${host} (${r.mode} mode), typed in the console.`]
+          : r.verified
+            ? [
+                r.wasLoggedIn ? "The console was still logged in from an earlier session, so the app logged it out first." : "",
+                `Logged in to ${host} (${r.mode} mode) with “${r.credential.name}”.`,
+              ]
+            : [`${host} gave a prompt without asking for a username or password (no console login is set on it).`];
+      const kind = r.changed ? (r.persisted === "failed" ? "error" : "ok") : r.verified || r.manual ? "ok" : "warn";
       setStatus({ kind, text: parts.filter(Boolean).join(" ") });
       term.current?.note(
         r.changed
           ? `First login done: switch now uses “${r.credential.name}”`
-          : r.verified
-            ? `Logged in as ${r.credential.username}`
-            : "No login was asked: credential not checked",
+          : r.manual
+            ? "Logged in (typed in the console)"
+            : r.verified
+              ? `Logged in as ${r.credential.username}`
+              : "No login was asked",
       );
       term.current?.focus();
       if (autoRead) {
-        setShowPanel(true);
         setReadRequest((n) => n + 1);
       }
     } catch (e) {
-      session.detach();
-      // Keep the connection so the engineer can continue by hand.
-      setInteractive(true);
+      if (loginGen.current !== gen || linkRef.current !== l || (e instanceof CliError && e.code === "closed")) return;
       const msg = e instanceof CliError ? e.message : `Login stopped: ${(e as Error).message}`;
       setStatus({ kind: "error", text: `${msg} The console stays open for manual use.` });
       term.current?.note(`Automatic login stopped: ${msg} You can type in the console.`);
+    } finally {
+      session.detach();
+      loginRunning.current = false;
     }
   };
 
-  const open = async (login: Login | null): Promise<Link> => {
+  const open = async (login: Login | null): Promise<{ link: Link; seen: Uint8Array }> => {
+    const none = new Uint8Array();
     if (method === "serial") {
       if (!portId) throw new Error(caps.native ? "No serial port found. Plug in the console cable." : "Click “Add port…” and choose the console cable first.");
       const p = ports.find((x) => x.id === portId);
-      if (baud !== "auto") return openSerial(portId, Number(baud));
-      if (p?.switchUsb) return openSerial(portId, 115200); // the switch's own USB console ignores the rate
+      if (baud !== "auto") return { link: await openSerial(portId, Number(baud)), seen: none };
+      if (p?.switchUsb) return { link: await openSerial(portId, 115200), seen: none }; // the switch's own USB console ignores the rate
       setStatus({ kind: "busy", text: "Finding the baud rate…" });
-      const r = await openAutoBaud((b) => openSerial(portId, b));
+      // The rate that worked last time on this port first: fewer characters sent at a wrong rate.
+      const key = `cisco-tool.baud:${portId}`;
+      let remembered: number | null = null;
+      try {
+        remembered = Number(localStorage.getItem(key)) || null;
+      } catch {
+        /* storage blocked */
+      }
+      const r = await openAutoBaud((b) => openSerial(portId, b), baudOrder(remembered));
       if (!r.answered) term.current?.note(`No readable answer yet; using ${r.baud} baud`);
-      return r.link;
+      else
+        try {
+          localStorage.setItem(key, String(r.baud));
+        } catch {
+          /* storage blocked */
+        }
+      return { link: r.link, seen: r.seen };
     }
     if (!host.trim()) throw new Error("Enter the switch IP address or name.");
-    if (method === "telnet") return openTelnet(host.trim(), Number(tcpPort) || 23);
+    if (method === "telnet") return { link: await openTelnet(host.trim(), Number(tcpPort) || 23), seen: none };
     const known = app.settings.hostKeys[host.trim()] ?? null;
     const r = await openSsh(host.trim(), Number(tcpPort) || 22, login!.username, login!.password, known);
     if (!known && r.fingerprint) {
       await app.setSettings({ ...app.settings, hostKeys: { ...app.settings.hostKeys, [host.trim()]: r.fingerprint } });
       term.current?.note(`New SSH host key for ${host.trim()} saved: ${r.fingerprint}`);
     }
-    return r.link;
+    return { link: r.link, seen: none };
   };
 
   /** Prove that `login` works on the connected switch (before an old user is deleted). */
@@ -289,7 +423,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     void disconnect(false).then(() =>
       setStatus({
         kind: "warn",
-        text: `${h} is resetting to factory default and restarting (a few minutes). It comes back with cisco / cisco: connect again with the “default” credential when it is up.`,
+        text: `${h} is resetting to factory default and restarting. Connect again (now is fine: the app waits while it starts). It logs in with cisco / cisco and asks you to confirm the new login the switch requires.`,
       }),
     );
   };
@@ -298,7 +432,9 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const clearConsole = () => {
     if (panelBusy) return;
     term.current?.clear();
-    if (linkRef.current && interactive) void linkRef.current.write("\r").catch(() => undefined);
+    // A fresh prompt only when logged in: at a login prompt an Enter counts as a failed login.
+    const st = watchRef.current?.state;
+    if (linkRef.current && interactive && st && isLoggedIn(st)) void linkRef.current.write("\r").catch(() => undefined);
     term.current?.focus();
   };
 
@@ -396,7 +532,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   return (
     <section className="page connect">
 
-      <div className={`connect-layout${showPanel ? " with-panel" : ""}`}>
+      <div className="connect-layout with-panel">
         <nav className="connect-sidebar" aria-label="Switches">
           <div className="side-head">
             <div className="side-title">
@@ -482,8 +618,9 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
             ) : (
               <div className="form-row">
                 <label>
-                  <span>Credential</span>
-                  <select value={credName} onChange={(e) => setCredName(e.target.value)} disabled={connected}>
+                  <span>Login</span>
+                  <select value={credName} onChange={(e) => setCredName(e.target.value)} disabled={connected} title="Ask: a popup appears when the device asks for a login">
+                    <option value="">Ask when the device asks</option>
                     {creds.map((c) => (
                       <option key={String(c.name)} value={String(c.name)}>
                         {String(c.name)} ({c === DEFAULT_CREDENTIAL ? "cisco/cisco" : String(c.username)}){c.reset ? " ★ reset" : ""}
@@ -562,7 +699,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
             )}
             <div className="form-row bottom">
               <label className="check">
-                <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} disabled={connected} /> Log in automatically
+                <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} disabled={connected} /> Handle the login
               </label>
               <label className="check" title="After logging in, read the running configuration and compare it with the inventory">
                 <input type="checkbox" checked={autoLogin && autoRead} onChange={(e) => setAutoRead(e.target.checked)} disabled={connected || !autoLogin} /> Read config after login
@@ -607,14 +744,10 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
           <div className={`status ${status.kind}`} role="status">
             {status.kind === "busy" && <span className="spinner" />} {status.text}
-            <button className="panel-toggle" onClick={() => setShowPanel(!showPanel)} title={showPanel ? "Hide the configuration panel" : "Show the configuration panel"}>
-              {showPanel ? "Hide config ▸" : "◂ Config"}
-            </button>
           </div>
-          <Terminal ref={term} link={link} interactive={interactive && !panelBusy} onClearKey={clearConsole} />
+          <Terminal ref={term} link={link} interactive={interactive && !panelBusy} onClearKey={clearConsole} onInput={() => watchRef.current?.userTyped()} />
         </div>
-        {showPanel && (
-          <DeviceConfigPanel
+        <DeviceConfigPanel
             link={link}
             canRun={!!link && interactive && !panelBusy && status.kind !== "busy"}
             switchName={switchName}
@@ -630,8 +763,15 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
             onReset={afterReset}
             note={(t) => term.current?.note(t)}
           />
-        )}
       </div>
+      {ask && (
+        <LoginAsk
+          ask={ask}
+          credentials={creds.map((c) => ({ name: String(c.name), username: c === DEFAULT_CREDENTIAL ? "cisco" : String(c.username ?? ""), password: String(c.password ?? "") }))}
+          preferred={lastGood.current?.name ?? (credName || null)}
+          resetName={reset ? String(reset.name) : null}
+        />
+      )}
     </section>
   );
 }

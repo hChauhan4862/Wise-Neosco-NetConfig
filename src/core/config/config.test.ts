@@ -60,7 +60,7 @@ Current configuration : 4210 bytes
 version 17.9
 hostname OA-L3
 !
-ip domain name haengsung.local
+ip domain name plant.local
 ip routing
 !
 vlan 10
@@ -124,7 +124,7 @@ describe("running-config parser", () => {
     expect(detectFamily(IOSXE)).toBe("iosxe");
     const c = parseRunningConfig(IOSXE);
     expect(c.hostname).toBe("OA-L3");
-    expect(c.domain).toBe("haengsung.local");
+    expect(c.domain).toBe("plant.local");
     expect(c.ipRouting).toBe(true);
     expect(c.vlans.get(10)).toBe("OA_SERVER_ROOM");
     expect(c.vlans.get(11)).toBeNull();
@@ -254,7 +254,7 @@ const REAL_VERSION = `Active-image: flash://system/images/image_4.1.7.24.bin
   Date: 27-Aug-2025`;
 const REAL_INVENTORY = `
 NAME: "1"  DESCR: "Catalyst 1300 Series Managed Switch, 24-port GE, 4x10G SFP+ (C1300-24T-4X)"
-PID: C1300-24T-4X  VID:  V02  SN: DT33018056U  `;
+PID: C1300-24T-4X  VID:  V02  SN: TST0000001A  `;
 
 describe("real Catalyst 1300 output", () => {
   it("parses a factory-fresh C1300 and refuses to configure it as a C9300X", async () => {
@@ -265,7 +265,7 @@ describe("real Catalyst 1300 output", () => {
     expect(cfg.users).toEqual(["hs"]);
     expect(cfg.vlans.size).toBe(0);
     const id = parseIdentity(REAL_VERSION, REAL_INVENTORY);
-    expect(id).toEqual({ model: "C1300-24T-4X", serial: "DT33018056U", version: "4.1.7.24" });
+    expect(id).toEqual({ model: "C1300-24T-4X", serial: "TST0000001A", version: "4.1.7.24" });
     const inventory = [
       { name: "OA-L3", model: "C9300X-24Y-E" },
       { name: "B1-OA-SW", model: "C1300-24T-4X" },

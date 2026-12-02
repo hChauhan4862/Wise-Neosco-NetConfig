@@ -19,13 +19,21 @@ export interface SimOptions {
   noLogin?: boolean;
   /** Text returned by "show running-config". */
   running?: string;
+  /**
+   * Still booting: these lines are printed one by one (every `bootMs`), keys are ignored
+   * (and recorded as "boot:<key>"), then the C1300 baud-rate notice appears.
+   */
+  boot?: string[];
+  bootMs?: number;
+  /** Catalyst 1300: an empty username counts as a failed login ("press ENTER key to retry"). */
+  emptyUserFails?: boolean;
   /** A log message overwrites the prompt after "clock timezone" (the prompt is not printed again). */
   coverPrompt?: boolean;
   /** C1300 console after a logout: needs Enter twice before "User Name:". */
   autobaud?: boolean;
 }
 
-type State = "user" | "pass" | "newuser" | "newpass" | "confirm" | "cli" | "autobaud";
+type State = "user" | "pass" | "newuser" | "newpass" | "confirm" | "cli" | "autobaud" | "boot" | "retry";
 
 export class SimSwitch implements Link {
   readonly kind = "sim" as const;
@@ -48,6 +56,8 @@ export class SimSwitch implements Link {
   clock: string | null = null;
   timezone: string | null = null;
   factoryResets = 0;
+  /** Failed logins (wrong password, or an empty username where that counts). */
+  failures = 0;
   /** Config mode level: "" (exec), "config", "config-if", "config-vlan". */
   private cfgMode = "";
   /** Lines received in configuration mode. */
@@ -58,6 +68,20 @@ export class SimSwitch implements Link {
   constructor(private o: SimOptions = {}) {
     this.users = { ...(o.users ?? (o.factory ? { cisco: "cisco" } : { admin: "Adm1n#Pass" })) };
     this.startupUsers = o.factory ? [] : Object.keys(this.users);
+    if (o.boot) {
+      this.state = "boot";
+      const lines = [...o.boot];
+      const tick = () => {
+        const l = lines.shift();
+        if (l === undefined) {
+          this.state = "autobaud";
+          return this.out("\nConsole baud-rate auto detection is enabled, press Enter twice to complete the detection process\n\n");
+        }
+        this.out(`${l}\n`);
+        setTimeout(tick, o.bootMs ?? 50);
+      };
+      setTimeout(tick, o.bootMs ?? 50);
+    }
     if (o.loggedInAs) {
       this.state = "cli";
       this.user = o.loggedInAs;
@@ -104,13 +128,22 @@ export class SimSwitch implements Link {
   private enters = 0;
   private handle(l: string) {
     this.log.push(`${this.state}:${l}`);
+    if (this.state === "boot") return;
     switch (this.state) {
+      case "retry":
+        this.state = "user";
+        return this.out("\n\nUser Name:");
       case "autobaud":
         if (++this.enters < 2) return;
         this.enters = 0;
         this.state = "user";
         return this.out("\nDetected speed: 9600\n\nUser Name:");
       case "user":
+        if (l === "" && this.o.emptyUserFails) {
+          this.failures++;
+          this.state = "retry";
+          return this.out("\nauthentication failed\n\n\npress ENTER key to retry authentication\n");
+        }
         if (l === "") return this.out("\nUser Name:");
         this.user = l;
         this.state = "pass";
@@ -126,6 +159,7 @@ export class SimSwitch implements Link {
           return this.out(this.promptText());
         }
         this.state = "user";
+        this.failures++;
         return this.out("\n% Authentication failed\n\nUser Name:");
       case "newuser":
         if (l === "" || l === "cisco") return this.out("\nInvalid username.\nEnter new username:");
