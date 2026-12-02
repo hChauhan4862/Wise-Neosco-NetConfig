@@ -2261,3 +2261,12 @@ ins {
 .cred-item small {
   display: block;
 }
+
+.diagram-ports { display: grid; grid-template-columns: repeat(auto-fit,minmax(76px,1fr)); gap: 4px; }
+.diagram-ports button { font-size: 11px; padding: 5px 2px; }
+.diagram-cable { display: grid; gap: 8px; margin-top: 10px; }
+.diagram-cable label { display: grid; gap: 4px; }
+.topo-stage [data-node], .topo-stage [data-edge] { cursor: pointer; }
+@media (max-width: 759px) {
+  .topo-panel { top: auto; bottom: 0; right: 0; width: 100%; max-height: 46%; overscroll-behavior: contain; }
+}

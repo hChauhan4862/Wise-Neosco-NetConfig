@@ -26,6 +26,7 @@ const LANE = 7;
 export interface LNode {
   id: string; // normKey(name)
   sw: Row;
+  kind?: string;
   x: number;
   y: number;
   card: number;

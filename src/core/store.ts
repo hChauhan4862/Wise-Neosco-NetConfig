@@ -138,7 +138,7 @@ export class Store {
   async saveSite(site: Site, reason: string, opts: { touch?: boolean } = {}): Promise<Site> {
     const prev = await this.site(site.id);
     // Nothing changed: no new version (History only lists real changes).
-    if (prev && JSON.stringify(prev.tables) === JSON.stringify(site.tables) && JSON.stringify(prev.info) === JSON.stringify(site.info)) return prev;
+    if (prev && JSON.stringify(prev.diagramPositions ?? {}) === JSON.stringify(site.diagramPositions ?? {}) && JSON.stringify(prev.tables) === JSON.stringify(site.tables) && JSON.stringify(prev.info) === JSON.stringify(site.info)) return prev;
     if (prev) await this.snapshot(prev, reason);
     const next = { ...site, updatedAt: opts.touch === false ? site.updatedAt : Date.now() };
     await this.kv.set(`site:${site.id}`, await this.vault.encrypt(next));

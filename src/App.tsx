@@ -27,7 +27,7 @@ type Page = "inventory" | "topology" | "excel" | "connect" | "history" | "sites"
 
 const NAV: { id: Page; label: string; icon: IconName }[] = [
   { id: "inventory", label: "Inventory", icon: "table" },
-  { id: "topology", label: "Topology", icon: "network" },
+  { id: "topology", label: "Diagram", icon: "network" },
   { id: "connect", label: "Connect", icon: "plug" },
   { id: "excel", label: "Import / Export", icon: "sheet" },
   { id: "history", label: "History", icon: "history" },

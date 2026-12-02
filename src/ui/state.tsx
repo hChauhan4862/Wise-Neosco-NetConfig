@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { Store, type Settings } from "../core/store";
 import type { Site } from "../core/schema";
 import { validate, type Issue } from "../core/validate";
+import { topologySvg } from "./topoImage";
+import { svgToPng } from "./components/TopologySvg";
 import { exportWorkbook } from "../core/excel";
 import { saveFile, XLSX_MIME } from "../platform/native";
 import { setParams, useParam } from "./url";
@@ -118,7 +120,25 @@ export function AppProvider({
 
   const exportSite = useCallback(
     async (s: Site, opts: { asOf?: number; suffix?: string } = {}) => {
-      const bytes = await exportWorkbook(s, { asOf: opts.asOf });
+      let diagram;
+      let imageError = "";
+      try {
+        const svg = topologySvg(s.tables, s.info.name, s.diagramPositions);
+        if (svg) {
+          const png = await svgToPng(svg, 1);
+          const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(new Blob([Uint8Array.from(png)], { type: "image/png" }));
+          });
+          diagram = { base64, width: header.getUint32(16), height: header.getUint32(20) };
+        }
+      } catch (e) {
+        imageError = (e as Error).message;
+      }
+      const bytes = await exportWorkbook(s, { asOf: opts.asOf, diagram });
       const name = `${safeName(s.info.name)}_${fileStamp(opts.asOf)}${opts.suffix ?? ""}.xlsx`;
       const saved = await saveFile(name, bytes, XLSX_MIME);
       if (!saved) return;
@@ -126,7 +146,8 @@ export function AppProvider({
         const marked = await store.markExported(s);
         setSites((list) => list.map((x) => (x.id === marked.id ? marked : x)));
       }
-      toast(`Exported ${name}`);
+      if (imageError) toast(`Exported ${name} without its diagram image. ${imageError}`, "error");
+      else toast(`Exported ${name}`);
     },
     [store, toast],
   );
@@ -134,9 +155,7 @@ export function AppProvider({
   if (!settings) return <div className="boot">Loading…</div>;
 
   return (
-    <Ctx.Provider
-      value={{ store, settings, sites, site, issues, setSettings, saveSite, selectSite, reload, exportSite, lock: onLock, toast }}
-    >
+    <Ctx.Provider value={{ store, settings, sites, site, issues, setSettings, saveSite, selectSite, reload, exportSite, lock: onLock, toast }}>
       {children}
     </Ctx.Provider>
   );

@@ -1,4 +1,5 @@
 /** The topology drawing (plain SVG with fixed colours, so it also exports as a picture). */
+import { samePort } from "../../core/diagram";
 import { memo } from "react";
 import { NODE_H, NODE_W, rootColor, type Layout } from "../../core/topoLayout";
 
@@ -9,12 +10,22 @@ export const ROLE_COLOR: Record<string, string> = {
   Field: "#2e7d32",
   Other: "#546e7a",
 };
-const SHORT: Record<string, string> = {
-  Camera: "Cam",
-  "Access Reader": "Reader",
-  "IP Phone": "Phone",
-  "Wi-Fi AP": "AP",
-  "Unmanaged Switch": "Unmgd SW",
+// Compact silhouettes in a common 24-unit view box, also embedded in exported SVG.
+const glyphs: Record<string, string> = {
+  Switch: "M2 7h20v10H2z M5 11v2m4-2v2m4-2v2m4-2v2",
+  "Unmanaged Switch": "M2 8h20v8H2z M5 11v2m4-2v2m4-2v2",
+  Camera: "M3 7h12v10H3z M15 10l6-3v10l-6-3z",
+  "IP Phone": "M5 3l4 1 1 5-3 1q2 5 7 7l2-3 5 2-1 5Q6 21 3 7z",
+  "Wi-Fi AP": "M2 9q10-10 20 0 M5 13q7-7 14 0 M8 17q4-4 8 0 M12 20h.01",
+  PC: "M2 4h20v13H2z M12 17v4m-5 0h10",
+  Server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h2m-2 11h2",
+  NVR: "M2 7h20v11H2z M5 11h8m3 3h2",
+  Printer: "M6 7V2h12v5 M5 17H2V8h20v9h-3 M6 14h12v8H6z",
+  "Access Reader": "M6 2h12v20H6z M9 6h6m-6 4h6m-6 5h2",
+  UPS: "M5 3h14v18H5z M13 6l-4 6h5l-3 6",
+  Firewall: "M2 5h20v14H2z M2 12h20 M8 5v7m8-7v7m-4 0v7",
+  Router: "M2 10h20v9H2z M5 10V3m14 7V3 M6 15h3",
+  Other: "M4 4h16v16H4z M8 12h8",
 };
 
 /** Drawing colours (Ocean theme). The picture export always uses light. */
@@ -74,10 +85,14 @@ export const TopologySvg = memo(function TopologySvg({
   hover = null,
   selected = null,
   labels = false,
+  detail = true,
+  port = "",
   onNode,
   onHover,
   palette: P = TOPO_LIGHT,
 }: {
+  detail?: boolean;
+  port?: string;
   palette?: TopoPalette;
   layout: Layout;
   title?: string;
@@ -89,9 +104,10 @@ export const TopologySvg = memo(function TopologySvg({
   onHover?: (id: string | null) => void;
 }) {
   const focus = hover ?? selected;
-  const touches = (e: Layout["edges"][number]) => !focus || e.a === focus || e.b === focus;
+  const touches = (e: Layout["edges"][number]) =>
+    !focus || (e.a === focus && (!port || samePort(e.link.aPort, port))) || (e.b === focus && (!port || samePort(e.link.bPort, port)));
   const linked = new Set<string>();
-  if (focus) for (const e of layout.edges) if (e.a === focus || e.b === focus) linked.add(e.a).add(e.b);
+  if (focus) for (const e of layout.edges) if (touches(e)) linked.add(e.a).add(e.b);
   const W = layout.width + PAD * 2;
   const H = layout.height + PAD * 2 + LEGEND_H + (title ? 30 : 0);
   const top = PAD + (title ? 30 : 0);
@@ -108,7 +124,16 @@ export const TopologySvg = memo(function TopologySvg({
       <g transform={`translate(${PAD},${top})`}>
         {layout.cards.map((c) => (
           <g key={c.name}>
-            <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={10} fill={c.core ? P.coreCard : P.card} stroke={P.cardLine} strokeDasharray={c.core ? undefined : "5 4"} />
+            <rect
+              x={c.x}
+              y={c.y}
+              width={c.w}
+              height={c.h}
+              rx={10}
+              fill={c.core ? P.coreCard : P.card}
+              stroke={P.cardLine}
+              strokeDasharray={c.core ? undefined : "5 4"}
+            />
             <text x={c.x + 12} y={c.y + 19} fontSize={13} fontWeight={700} fill={P.cardTitle}>
               {c.name}
             </text>
@@ -118,24 +143,23 @@ export const TopologySvg = memo(function TopologySvg({
         {[...layout.edges]
           .sort((a, b) => Number(touches(a)) - Number(touches(b)))
           .map((e) => (
-            <path
-              key={e.id}
-              d={e.d}
-              fill="none"
-              stroke={rootColor(layout, e.root)}
-              strokeWidth={focus && touches(e) ? 3.2 : 2}
-              strokeDasharray={e.fiber ? fiberDash : copperDash}
-              strokeLinejoin="round"
-              opacity={touches(e) ? 1 : 0.15}
-            />
+            <g key={e.id} data-edge={e.id}>
+              <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
+              <path
+                d={e.d}
+                fill="none"
+                stroke={rootColor(layout, e.root)}
+                strokeWidth={focus && touches(e) ? 3.2 : 2}
+                strokeDasharray={e.fiber ? fiberDash : copperDash}
+                strokeLinejoin="round"
+                opacity={touches(e) ? 1 : 0.15}
+              />
+            </g>
           ))}
         {layout.nodes.map((n) => {
           const role = String(n.sw.role ?? "Other");
           const dim = focus && n.id !== focus && !linked.has(n.id);
-          const sum = n.summary
-            .slice(0, 3)
-            .map((s) => `${s.count} ${SHORT[s.type] ?? s.type}`)
-            .join(" · ");
+          const kind = n.kind ?? "Switch";
           return (
             <g
               key={n.id}
@@ -147,17 +171,38 @@ export const TopologySvg = memo(function TopologySvg({
               onPointerLeave={onHover ? () => onHover(null) : undefined}
               data-node={n.id}
             >
-              <rect width={NODE_W} height={NODE_H} rx={7} fill={P.node} stroke={n.id === selected ? P.selected : P.nodeLine} strokeWidth={n.id === selected ? 2.5 : 1} />
+              <rect
+                width={NODE_W}
+                height={NODE_H}
+                rx={7}
+                fill={P.node}
+                stroke={n.id === selected ? P.selected : P.nodeLine}
+                strokeWidth={n.id === selected ? 2.5 : 1}
+              />
               <rect width={NODE_W} height={5} rx={2} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
               {n.root && !n.core && <circle cx={NODE_W - 12} cy={17} r={5} fill={rootColor(layout, n.root)} />}
-              <text x={10} y={23} fontSize={14} fontWeight={700} fill={P.text}>
-                {String(n.sw.name)}
+              <path
+                transform="translate(8,11) scale(.85)"
+                d={glyphs[kind] ?? glyphs.Other}
+                stroke={P.selected}
+                fill="none"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              <title>
+                {String(n.sw.name)} · {kind}
+              </title>
+              <text x={33} y={25} fontSize={14} fontWeight={700} fill={P.text}>
+                {String(n.sw.name).length > 21 ? String(n.sw.name).slice(0, 20) + "…" : String(n.sw.name)}
               </text>
-              <text x={10} y={39} fontSize={11} fill={P.sub}>
-                {[n.sw.model, n.sw.mgmtIp].filter(Boolean).join("  ·  ")}
-              </text>
-              <text x={10} y={54} fontSize={11} fill={P.sub2}>
-                {sum || " "}
+              {detail && (
+                <text x={10} y={42} fontSize={11} fill={P.sub}>
+                  {[n.sw.model, n.sw.mgmtIp || n.sw.ip].filter(Boolean).join("  ·  ").slice(0, 34)}
+                </text>
+              )}
+              <text x={10} y={56} fontSize={11} fill={P.sub2}>
+                {detail ? [n.sw.type || role, n.sw.vlan && `VLAN ${n.sw.vlan}`].filter(Boolean).join(" · ") : ""}
               </text>
             </g>
           );
@@ -174,11 +219,23 @@ export const TopologySvg = memo(function TopologySvg({
               fill={P.text}
               stroke={P.halo}
               strokeWidth={3}
+              pointerEvents="none"
               paintOrder="stroke"
             >
               {e.la.text}
             </text>,
-            <text key={`${e.id}b`} x={e.lb.x} y={e.lb.y} fontSize={10} fill={P.text} stroke={P.halo} strokeWidth={3} paintOrder="stroke" textAnchor="end">
+            <text
+              key={`${e.id}b`}
+              x={e.lb.x}
+              y={e.lb.y}
+              fontSize={10}
+              fill={P.text}
+              stroke={P.halo}
+              strokeWidth={3}
+              paintOrder="stroke"
+              textAnchor="end"
+              pointerEvents="none"
+            >
               {e.lb.text}
             </text>,
           ])}
@@ -199,11 +256,11 @@ export const TopologySvg = memo(function TopologySvg({
         <g transform={`translate(${layout.roots.length * 150},0)`}>
           <line x1={0} y1={8} x2={26} y2={8} stroke={P.neutral} strokeWidth={2} />
           <text x={32} y={12}>
-            fiber / SFP
+            fiber noted
           </text>
           <line x1={110} y1={8} x2={136} y2={8} stroke={P.neutral} strokeWidth={2} strokeDasharray={copperDash} />
           <text x={142} y={12}>
-            copper
+            other link
           </text>
         </g>
       </g>
@@ -223,9 +280,9 @@ export async function svgToPng(svg: string, scale = 1.5): Promise<Uint8Array> {
     await img.decode();
     const canvas = document.createElement("canvas");
     // Keep within common canvas limits.
-    const k = Math.min(scale, 12000 / w, 12000 / h);
-    canvas.width = Math.round(w * k);
-    canvas.height = Math.round(h * k);
+    const k = Math.min(scale, 12000 / w, 12000 / h, Math.sqrt(16_000_000 / (w * h)));
+    canvas.width = Math.max(1, Math.round(w * k));
+    canvas.height = Math.max(1, Math.round(h * k));
     const ctx = canvas.getContext("2d")!;
     ctx.scale(k, k);
     ctx.drawImage(img, 0, 0);

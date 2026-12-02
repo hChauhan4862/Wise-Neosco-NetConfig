@@ -254,7 +254,10 @@ export const SITE_FIELDS: { key: keyof SiteInfo; label: string }[] = [
 
 export type Tables = Record<TableId, Row[]>;
 
+export type DiagramPositions = Record<string, { x: number; y: number }>;
+
 export interface Site {
+  diagramPositions?: DiagramPositions;
   id: string;
   info: SiteInfo;
   tables: Tables;

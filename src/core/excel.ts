@@ -32,6 +32,7 @@ async function excel() {
 export interface ExportOptions {
   /** Include example rows (template download). */
   examples?: boolean;
+  diagram?: { base64: string; width: number; height: number };
   /** When the data was taken (history exports). */
   asOf?: number;
 }
@@ -50,6 +51,11 @@ export async function exportWorkbook(site: Pick<Site, "info" | "tables">, opts: 
   // Data sheets in dependency order: a sheet only refers to sheets on its left.
   for (const def of TABLES) dataSheet(wb, def, tables[def.id]);
   for (const [name, ref] of definedNames()) wb.definedNames.add(ref, name);
+  if (opts.diagram) {
+    const { base64, width, height } = opts.diagram;
+    const image = wb.addImage({base64, extension: "png"});
+    wb.addWorksheet("Diagram").addImage(image,{tl:{col:0,row:0},ext:{width,height}});
+  }
   const buf = await wb.xlsx.writeBuffer();
   return new Uint8Array(buf as ArrayBuffer);
 }
@@ -82,7 +88,7 @@ function readMe(wb: Workbook, info: SiteInfo, opts: ExportOptions) {
     "• The sheets are linked: switch, VLAN and credential columns offer only names from their own sheets, and an endpoint's Port lists the ports of the chosen switch. Add the switch / VLAN / credential first.",
     "• Excel refuses values that break a rule (duplicate names or IPs, bad IP or VLAN). Problems it cannot block are coloured: RED = error (e.g. IP outside its VLAN subnet, unknown VLAN), AMBER = please check (e.g. access port without VLAN).",
     "• Pasting can bypass Excel's checks; the app checks everything again when you import.",
-    "• The nested Overview and the Topology diagram are in the app; they always show the current data.",
+    "• The nested Overview and the Diagram tab are in the app; they always show the current data.",
     "• Rows are matched by their key column (shown below). Changing a key (e.g. renaming a switch) counts as deleting the old row and adding a new one.",
     "• Import the file in the app (Import / Export). You will see every new, changed and deleted row before anything is saved, and choose whether deletions apply.",
     "• A sheet you remove from the file is ignored on import (its data in the app is kept).",

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { buildTree, type SwitchNode } from "../../core/tree";
-import { NODE_H, NODE_W, layoutTopology, type Layout } from "../../core/topoLayout";
+import { diagramLayout } from "../../core/diagram";
+import { DiagramInspector } from "../components/DiagramInspector";
+import { NODE_H, NODE_W, type Layout } from "../../core/topoLayout";
 import { normKey } from "../../core/schema";
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
-import { setParams, useFlag, useParam } from "../url";
+import { useFlag, useParam } from "../url";
 import { PAD, ROLE_COLOR, TOPO_DARK, TOPO_LIGHT, TopologySvg, svgToPng, type TopoPalette } from "../components/TopologySvg";
 import { useDark } from "../theme";
 import { dialogOpen, typing } from "../shortcuts";
@@ -49,15 +50,21 @@ export function TopologyPage() {
   const palette = useDark() ? TOPO_DARK : TOPO_LIGHT;
 
   const [size, setSize] = useState({ w: 0, h: 0 });
-  // Locations wrap into rows to suit the shape of the canvas (rounded, so small resizes keep the layout).
-  const aspect = Math.min(4, Math.max(0.6, Math.round((size.w && size.h ? size.w / size.h : (window.innerWidth - 50) / Math.max(300, window.innerHeight - 200)) * 3) / 3));
-  const layout = useMemo(() => layoutTopology(site.tables, { location: location || undefined, aspect }), [site.tables, location, aspect]);
-  const tree = useMemo(() => buildTree(site.tables), [site.tables]);
-  const swNodes = useMemo(() => {
-    const m = new Map<string, { node: SwitchNode; location: string }>();
-    for (const l of tree) for (const s of l.switches) m.set(normKey(s.sw.name), { node: s, location: l.name });
-    return m;
-  }, [tree]);
+  const layout = useMemo(() => diagramLayout(site.tables, site.diagramPositions, location), [site.tables, site.diagramPositions, location]);
+  const locations = useMemo(
+    () => [...new Set([...site.tables.switches, ...site.tables.endpoints].map((r) => String(r.location || "(no location)")))],
+    [site.tables],
+  );
+  const [port, setPort] = useState("");
+  const [arrange, setArrange] = useState(false);
+  const moving = useRef<{ id: string; x: number; y: number; dx: number; dy: number; element: SVGGElement } | null>(null);
+  const savePositions = async (diagramPositions: NonNullable<typeof site.diagramPositions>) => {
+    try {
+      await app.saveSite({ ...site, diagramPositions }, "Before arranging diagram");
+    } catch (e) {
+      app.toast((e as Error).message, "error");
+    }
+  };
   const W = layout.width + PAD * 2;
   const H = layout.height + PAD * 2 + LEGEND;
 
@@ -118,7 +125,7 @@ export function TopologyPage() {
     if (!el) return viewRef.current;
     // Room at the bottom for the zoom bar, so it never covers the legend.
     const h = el.clientHeight - 64;
-    const k = clampK(Math.min(1.2, (el.clientWidth - 24) / W, (h - 12) / H));
+    const k = Math.max(Number.EPSILON, Math.min(1.2, (el.clientWidth - 24) / W, (h - 12) / H));
     return { k, x: (el.clientWidth - W * k) / 2, y: Math.max(12, (h - H * k) / 2) };
   }, [W, H]);
   const fit = useCallback(
@@ -133,7 +140,9 @@ export function TopologyPage() {
     [animateTo, apply, fitView],
   );
 
-  useLayoutEffect(() => fit(false), [fit]);
+  useLayoutEffect(() => {
+    if (fitted.current) fit(false);
+  }, [fit]);
 
   const zoomAt = (factor: number, cx: number, cy: number, animated = false) => {
     const v = viewRef.current;
@@ -154,8 +163,20 @@ export function TopologyPage() {
     const k = clampK(Math.max(viewRef.current.k, 1));
     const free = el.clientWidth > PANEL_W * 1.8 ? el.clientWidth - PANEL_W : el.clientWidth;
     fitted.current = false;
-    animateTo({ k, x: free / 2 - (PAD + n.x + NODE_W / 2) * k, y: el.clientHeight / 2 - (PAD + n.y + NODE_H / 2) * k });
+    animateTo({
+      k,
+      x: free / 2 - (PAD + n.x + NODE_W / 2) * k,
+      y: el.clientHeight * (el.clientWidth < 760 ? 0.26 : 0.5) - (PAD + n.y + NODE_H / 2) * k,
+    });
   };
+
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (pendingFocus.current && layout.nodes.some((n) => n.id === pendingFocus.current)) {
+      focusNode(pendingFocus.current);
+      pendingFocus.current = null;
+    }
+  }, [layout]);
 
   // Callback refs: listeners are (re)attached whenever the canvas mounts.
   const stageRef = useCallback((el: HTMLDivElement | null) => {
@@ -255,8 +276,15 @@ export function TopologyPage() {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     stopAnim();
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const element = (e.target as Element).closest<SVGGElement>("[data-node]");
+    if (arrange && element && pointers.current.size === 1) {
+      moving.current = { id: element.dataset.node!, x: e.clientX, y: e.clientY, dx: 0, dy: 0, element };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    }
     if (pointers.current.size === 2) {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      moving.current?.element.style.removeProperty("translate");
+      moving.current = null;
       pinch.current = pinchState();
       drag.current = null;
       return;
@@ -274,6 +302,13 @@ export function TopologyPage() {
       const f = k / v.k;
       // Zoom around the previous midpoint, then follow the midpoint (two-finger pan).
       user({ k, x: now.mx - (prev.mx - v.x) * f, y: now.my - (prev.my - v.y) * f });
+      return;
+    }
+    const move = moving.current;
+    if (move) {
+      move.dx = (e.clientX - move.x) / viewRef.current.k;
+      move.dy = (e.clientY - move.y) / viewRef.current.k;
+      move.element.style.translate = move.dx + "px " + move.dy + "px";
       return;
     }
     const d = drag.current;
@@ -294,10 +329,30 @@ export function TopologyPage() {
     endPointer(e);
     const d = drag.current;
     drag.current = null;
+    const move = moving.current;
+    if (move) {
+      moving.current = null;
+      move.element.style.removeProperty("translate");
+      const n = layout.nodes.find((n) => n.id === move.id)!;
+      const c = layout.cards[n.card];
+      if (Math.hypot(move.dx, move.dy) * viewRef.current.k > 4) {
+        fitted.current = false;
+        void savePositions({ ...site.diagramPositions, [n.id]: { x: Math.max(36, n.x - c.x + move.dx), y: Math.max(36, n.y - c.y + move.dy) } });
+      } else select(n.id);
+      return;
+    }
     if (wasPinch || d?.moved || !d) return;
     // A plain click: on a switch selects it, on the background clears the selection.
     const node = (e.target as Element).closest?.("[data-node]")?.getAttribute("data-node");
-    select(node ?? null);
+    const wire = (e.target as Element).closest("[data-edge]")?.getAttribute("data-edge");
+    const edge = wire && layout.edges.find((edge) => edge.id === wire);
+    if (edge) {
+      select(edge.a, edge.link.aPort);
+      focusNode(edge.a);
+    } else {
+      select(node ?? null);
+      if (node && size.w < 760) focusNode(node);
+    }
   };
   const onDoubleClick = (e: React.MouseEvent) => {
     const node = (e.target as Element).closest?.("[data-node]")?.getAttribute("data-node");
@@ -336,12 +391,17 @@ export function TopologyPage() {
     return () => window.removeEventListener("keydown", on);
   }, []);
 
-  const select = (id: string | null) => setSelParam(id ? String(swNodes.get(id)?.node.sw.name ?? "") : "");
-
+  const select = (id: string | null, chosenPort = "") => {
+    setSelParam(id ?? "");
+    setPort(chosenPort);
+  };
   const find = (q: string, exact: boolean) => {
     const k = normKey(q);
     if (!k) return null;
-    return layout.nodes.find((n) => n.id === k) ?? (exact ? null : layout.nodes.find((n) => n.id.includes(k)));
+    return (
+      layout.nodes.find((n) => normKey(n.sw.name) === k) ??
+      (exact ? null : layout.nodes.find((n) => [n.sw.name, n.sw.model, n.sw.ip, n.sw.mgmtIp, n.sw.location].some((v) => normKey(v).includes(k))))
+    );
   };
   const goTo = (q: string, exact: boolean) => {
     const n = find(q, exact);
@@ -363,17 +423,17 @@ export function TopologyPage() {
   };
 
   const exportPng = async () => {
-    const svg = topologySvg(site.tables, `${site.info.name} – topology${location ? ` (${location})` : ""}`, location);
+    const svg = topologySvg(site.tables, `${site.info.name} – diagram`, site.diagramPositions);
     if (!svg) return;
     try {
       const png = await svgToPng(svg, 2);
-      await saveFile(`${safeName(site.info.name)}_topology_${fileStamp()}.png`, png, "image/png");
+      await saveFile(`${safeName(site.info.name)}_diagram_${fileStamp()}.png`, png, "image/png");
     } catch (e) {
       app.toast((e as Error).message, "error");
     }
   };
 
-  const sel = selected ? swNodes.get(selected) : null;
+  const sel = layout.nodes.find((n) => n.id === selected);
   const linkCount = layout.edges.length;
   const linked = new Set(layout.edges.flatMap((e) => [e.a, e.b]));
   const unlinked = layout.nodes.filter((n) => !linked.has(n.id)).length;
@@ -382,19 +442,25 @@ export function TopologyPage() {
   return (
     <section className="page topo-page fill">
       <div className="toolbar">
-        <select value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Location">
+        <select
+          value={location}
+          onChange={(e) => {
+            fitted.current = true;
+            select(null);
+            setLocation(e.target.value);
+          }}
+          aria-label="Location"
+        >
           <option value="">All locations</option>
-          {tree
-            .filter((l) => l.switches.length)
-            .map((l) => (
-              <option key={l.name}>{l.name}</option>
-            ))}
+          {locations.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
         </select>
         <input
           className="search"
-          list="topo-switches"
-          placeholder="Find a switch…"
-          aria-label="Find a switch"
+          list="diagram-devices"
+          placeholder="Find device, model, IP or location…"
+          aria-label="Find device"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -402,10 +468,10 @@ export function TopologyPage() {
             if (find(e.target.value, true)) goTo(e.target.value, true);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !goTo(search, false)) app.toast(`No switch matches “${search}”.`, "error");
+            if (e.key === "Enter" && !goTo(search, false)) app.toast(`No device matches “${search}”.`, "error");
           }}
         />
-        <datalist id="topo-switches">
+        <datalist id="diagram-devices">
           {layout.nodes.map((n) => (
             <option key={n.id} value={String(n.sw.name)} />
           ))}
@@ -415,13 +481,19 @@ export function TopologyPage() {
         </label>
         <span className="grow" />
         <span className="muted small topo-stats">
-          {layout.nodes.length} switches · {linkCount} links{unlinked ? ` · ${unlinked} without a link` : ""}
+          {layout.nodes.length} devices · {linkCount} links{unlinked ? ` · ${unlinked} without a link` : ""}
         </span>
+        <button aria-pressed={arrange} onClick={() => setArrange(!arrange)}>
+          {arrange ? "Finish arranging" : "Arrange devices"}
+        </button>
+        {arrange && !!Object.keys(site.diagramPositions ?? {}).length && (
+          <button onClick={() => void savePositions({})}>Restore automatic layout</button>
+        )}
         <button onClick={() => void exportPng()}>Export PNG</button>
       </div>
       <div className={`topo-wrap${full ? " is-full" : ""}`} ref={wrap}>
         {layout.nodes.length === 0 ? (
-          <div className="empty">Add switches, and fill Ports → Peer Switch / Peer Port to draw the links.</div>
+          <div className="empty">No devices in this view. Add a switch or endpoint in Inventory.</div>
         ) : (
           <div
             ref={canvasRef}
@@ -430,6 +502,8 @@ export function TopologyPage() {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={(e) => {
+              moving.current?.element.style.removeProperty("translate");
+              moving.current = null;
               endPointer(e);
               drag.current = null;
             }}
@@ -437,14 +511,23 @@ export function TopologyPage() {
             tabIndex={0}
           >
             <div ref={stageRef} className="topo-stage" style={{ width: W, height: H }}>
-              <TopologySvg layout={layout} hover={hover} selected={selected} labels={labels} onHover={setHover} palette={palette} />
+              <TopologySvg
+                layout={layout}
+                hover={selected ? null : hover}
+                selected={selected}
+                port={port}
+                detail={view.k >= 0.52}
+                labels={labels || view.k >= 1.6}
+                onHover={setHover}
+                palette={palette}
+              />
             </div>
           </div>
         )}
         {layout.nodes.length > 0 && (
           <>
             <div className="topo-hint muted small">
-              Pinch or scroll to zoom · drag or two-finger swipe to move · double-click a switch to zoom to it · <kbd>?</kbd> keys
+              Pinch or scroll to zoom · drag or two-finger swipe to move · double-click a device to zoom to it · <kbd>?</kbd> keys
             </div>
             <div className="topo-zoom">
               <button onClick={() => zoomAt(0.8, ...center(), true)} aria-label="Zoom out" title="Zoom out (−)">
@@ -453,7 +536,7 @@ export function TopologyPage() {
               <input
                 type="range"
                 aria-label="Zoom"
-                min={Math.log(MIN_K)}
+                min={Math.log(Math.min(view.k, MIN_K))}
                 max={Math.log(MAX_K)}
                 step={0.01}
                 value={Math.log(view.k)}
@@ -465,11 +548,22 @@ export function TopologyPage() {
               <button className="topo-pct" onClick={() => zoomAt(1 / viewRef.current.k, ...center(), true)} title="Actual size">
                 {Math.round(view.k * 100)}%
               </button>
-              <button onClick={() => fit()} title="Fit everything (0)">
-                Fit
+              <button
+                onClick={() => {
+                  select(null);
+                  setLocation("");
+                  fit();
+                }}
+                title="Fit everything (0)"
+              >
+                Fit site
               </button>
               {canFull && (
-                <button onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen"}>
+                <button
+                  onClick={toggleFull}
+                  aria-label={full ? "Exit full screen" : "Full screen"}
+                  title={full ? "Exit full screen" : "Full screen"}
+                >
                   {full ? "⤡" : "⤢"}
                 </button>
               )}
@@ -477,14 +571,48 @@ export function TopologyPage() {
             <Minimap layout={layout} W={W} H={H} view={view} size={size} palette={palette} onMove={(v) => user(v)} />
           </>
         )}
-        {sel && <SwitchPanel s={sel.node} location={sel.location} onClose={() => select(null)} onFocus={() => focusNode(selected!)} />}
+        {sel && (
+          <DiagramInspector
+            key={site.id + sel.id}
+            device={sel.sw}
+            endpoint={sel.id.startsWith("endpoint:")}
+            port={port}
+            onPort={setPort}
+            onClose={() => select(null)}
+            onFocus={() => focusNode(sel.id)}
+            onSelect={(id, p) => {
+              select(id, p);
+              if (layout.nodes.some((n) => n.id === id)) focusNode(id);
+              else {
+                pendingFocus.current = id;
+                setLocation("");
+              }
+            }}
+          />
+        )}
       </div>
     </section>
   );
 }
 
 /** Overview of the whole drawing with the visible area; click or drag to move there. */
-function Minimap({ layout, W, H, view, size, palette: P, onMove }: { layout: Layout; W: number; H: number; view: View; size: { w: number; h: number }; palette: TopoPalette; onMove: (v: View) => void }) {
+function Minimap({
+  layout,
+  W,
+  H,
+  view,
+  size,
+  palette: P,
+  onMove,
+}: {
+  layout: Layout;
+  W: number;
+  H: number;
+  view: View;
+  size: { w: number; h: number };
+  palette: TopoPalette;
+  onMove: (v: View) => void;
+}) {
   const m = Math.min(190 / W, 130 / H);
   const mw = W * m;
   const mh = H * m;
@@ -513,7 +641,17 @@ function Minimap({ layout, W, H, view, size, palette: P, onMove }: { layout: Lay
       >
         <rect width={mw} height={mh} fill={P.paper} />
         {layout.cards.map((c) => (
-          <rect key={c.name} x={(PAD + c.x) * m} y={(PAD + c.y) * m} width={c.w * m} height={c.h * m} rx={2} fill={c.core ? P.coreCard : P.card} stroke={P.cardLine} strokeWidth={0.5} />
+          <rect
+            key={c.name}
+            x={(PAD + c.x) * m}
+            y={(PAD + c.y) * m}
+            width={c.w * m}
+            height={c.h * m}
+            rx={2}
+            fill={c.core ? P.coreCard : P.card}
+            stroke={P.cardLine}
+            strokeWidth={0.5}
+          />
         ))}
         {layout.nodes.map((n) => (
           <rect
@@ -528,46 +666,5 @@ function Minimap({ layout, W, H, view, size, palette: P, onMove }: { layout: Lay
         <rect x={vx} y={vy} width={vw} height={vh} fill={P.selected} fillOpacity={0.1} stroke={P.selected} strokeWidth={1.5} />
       </svg>
     </div>
-  );
-}
-
-function SwitchPanel({ s, location, onClose, onFocus }: { s: SwitchNode; location: string; onClose: () => void; onFocus: () => void }) {
-  return (
-    <aside className="topo-panel card" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="topo-panel-head">
-        <h3>{String(s.sw.name)}</h3>
-        <span className="row-actions">
-          <button onClick={onFocus} title="Zoom to this switch (F)">
-            Zoom to
-          </button>
-          <button className="primary" onClick={() => setParams({ page: "connect", sw: String(s.sw.name), sel: null }, { push: true })}>
-            Connect
-          </button>
-          <button onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </span>
-      </div>
-      <p className="muted small">
-        {String(s.sw.role ?? "")} · {String(s.sw.model ?? "")} · {location}
-        <br />
-        Mgmt {String(s.sw.mgmtIp ?? "—")} (VLAN {String(s.sw.mgmtVlan ?? "—")})
-      </p>
-      <table className="grid compact">
-        <tbody>
-          {s.ports
-            .filter((p) => p.peer || p.endpoints.length)
-            .map((p) => (
-              <tr key={String(p.port.port)}>
-                <td>
-                  <code>{String(p.port.port)}</code>
-                </td>
-                <td>{String(p.port.mode ?? "")}</td>
-                <td>{p.peer ? <b>{`⇄ ${p.peer.switch} ${p.peer.port ?? ""}`}</b> : p.endpoints.map((e) => `${e.name}${e.ip ? ` (${e.ip})` : ""}`).join(", ")}</td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
-    </aside>
   );
 }

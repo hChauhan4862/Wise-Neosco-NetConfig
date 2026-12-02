@@ -7,7 +7,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   {
     group: "Anywhere",
     items: [
-      { keys: [`${ALT} 1`, "…", `${ALT} 5`], what: "Inventory, Topology, Connect, Import / Export, History" },
+      { keys: [`${ALT} 1`, "…", `${ALT} 5`], what: "Inventory, Diagram, Connect, Import / Export, History" },
       { keys: [`${ALT} ,`], what: "Settings" },
       { keys: [`${ALT} M`], what: "Manage sites" },
       { keys: [`${ALT} E`], what: "Export Excel" },
@@ -29,11 +29,11 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [{ keys: [`${MOD} K`], what: "In the console: clear it and its log" }],
   },
   {
-    group: "Topology",
+    group: "Diagram",
     items: [
       { keys: ["+", "−"], what: "Zoom in / out" },
       { keys: ["0"], what: "Fit everything" },
-      { keys: ["F"], what: "Zoom to the selected switch" },
+      { keys: ["F"], what: "Zoom to the selected device" },
       { keys: ["←", "↑", "→", "↓"], what: "Move (with Shift: further)" },
       { keys: ["Esc"], what: "Clear the selection" },
     ],
