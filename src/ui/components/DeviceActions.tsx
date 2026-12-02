@@ -6,7 +6,7 @@
  *   Factory reset    – erase the configuration and restart; the switch comes back with
  *                      cisco / cisco and the app disconnects.            (app password)
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CliSession, Login } from "../../core/cli/session";
 import type { DeviceConfig } from "../../core/config/model";
@@ -57,12 +57,37 @@ export function DeviceActions({
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const enabled = ready && !!read;
+
+  // The menu sits in <body> (the panel clips anything that sticks out), right-aligned to the
+  // button and kept inside the window.
+  useLayoutEffect(() => {
+    if (!menu) return setPos(null);
+    const place = () => {
+      const b = box.current?.getBoundingClientRect();
+      if (!b) return;
+      const w = Math.min(280, window.innerWidth - 16);
+      const h = pop.current?.offsetHeight ?? 200;
+      const left = Math.max(8, Math.min(b.right - w, window.innerWidth - w - 8));
+      const below = b.bottom + 4;
+      const top = below + h > window.innerHeight - 8 ? Math.max(8, b.top - h - 4) : below;
+      setPos({ top, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [menu]);
 
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setMenu(false);
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setMenu(false);
     };
     document.addEventListener("pointerdown", close, true);
     document.addEventListener("keydown", close, true);
@@ -90,8 +115,9 @@ export function DeviceActions({
       >
         ▾
       </button>
-      {menu && (
-        <div className="menu" role="menu">
+      {menu &&
+        createPortal(
+        <div className="menu" role="menu" ref={pop} style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}>
           {!enabled && <p className="menu-note muted small">{ready ? "Read the configuration first." : "Connect and log in first."}</p>}
           <button role="menuitem" disabled={!enabled} onClick={() => open("clock")}>
             <b>Sync time…</b>
@@ -106,7 +132,8 @@ export function DeviceActions({
             <b>Factory reset…</b>
             <span className="muted small">Erase the configuration and restart</span>
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
       {dialog === "clock" && read && (
         <ClockDialog
