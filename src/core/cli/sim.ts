@@ -19,6 +19,8 @@ export interface SimOptions {
   noLogin?: boolean;
   /** Text returned by "show running-config". */
   running?: string;
+  /** A log message overwrites the prompt after "clock timezone" (the prompt is not printed again). */
+  coverPrompt?: boolean;
   /** C1300 console after a logout: needs Enter twice before "User Name:". */
   autobaud?: boolean;
 }
@@ -166,7 +168,12 @@ export class SimSwitch implements Link {
         const nu = /^no username (\S+)$/.exec(c);
         if (nu) delete this.users[nu[1]];
         const tz = /^clock timezone (.+)$/.exec(c);
-        if (tz) this.timezone = tz[1];
+        if (tz) {
+          this.timezone = tz[1];
+          // Like the real switch: a log message lands on the prompt line, no prompt after it.
+          if (this.o.coverPrompt)
+            return this.out(`\n${this.host}(${this.cfgMode})#02-Dec-2026 21:34:12 %TIMEMANAGE-N-CLOCKUPDATE: System clock has been updated, Reason: Time-zone update\n\n`);
+        }
         if (/^interface /.test(c)) this.cfgMode = "config-if";
         else if (c === "vlan database" || /^vlan \d+$/.test(c)) this.cfgMode = this.cfgMode === "config-vlan" ? "config-vlan" : c === "vlan database" ? "config-vlan" : "config-vlan";
         else if (/^ip dhcp pool/.test(c)) this.cfgMode = "dhcp-config";

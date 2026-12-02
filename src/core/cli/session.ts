@@ -59,6 +59,18 @@ export function clean(text: string): string {
   return out;
 }
 
+/**
+ * A switch's own log message can be printed on top of its prompt, and the prompt is not
+ * printed again ("sw(config)#02-Dec-2026 21:34:12 %TIMEMANAGE-N-CLOCKUPDATE: …" and then
+ * nothing). True when the last non-empty line starts with a prompt followed by text.
+ */
+export function promptCovered(buf: string): boolean {
+  const lines = buf.split("\n");
+  if (lines[lines.length - 1].trim() !== "") return false;
+  const last = [...lines].reverse().find((l) => l.trim() !== "");
+  return !!last && /^[A-Za-z0-9._-]{1,64}(?:\(config[^)]*\))?[#>]\s*\S/.test(last.trim());
+}
+
 const ERROR_MARKERS = ["% Invalid", "% Incomplete", "% Ambiguous", "% Unrecognized", "% Bad", "% Unknown", "% Error", "Error:", "ERROR:"];
 
 export function findError(out: string): string | null {
@@ -112,6 +124,8 @@ export class CliSession {
   private offs: (() => void)[] = [];
   prompt: Prompt | null = null;
   private dec = new TextDecoder();
+  /** Buffer length at the last Enter sent for a covered prompt (one nudge per message). */
+  private coveredLen = -1;
 
   constructor(private link: Link) {
     this.offs.push(
@@ -218,7 +232,14 @@ export class CliSession {
       if (this.closed) throw new CliError(`The connection closed: ${this.closed}`, "closed");
       const left = end - Date.now();
       if (left <= 0) throw new CliError("No answer from the switch.", "timeout");
-      await this.waitData(Math.min(left, 250));
+      const more = await this.waitData(Math.min(left, 250));
+      // The prompt was overwritten by a log message: after a moment of silence, press Enter once.
+      if (!more && last === "" && this.coveredLen !== this.buf.length && promptCovered(this.buf)) {
+        if (!(await this.waitData(400))) {
+          this.coveredLen = this.buf.length;
+          await this.send("\r");
+        }
+      }
     }
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CliSession, type Login } from "./session";
+import { CliSession, promptCovered, type Login } from "./session";
 import { SimSwitch } from "./sim";
 import { clockSetCommand, newLoginProblems, parseTimezone, timezoneCommand } from "./actions";
 import { changeCredential, syncClock } from "./deviceOps";
@@ -59,6 +59,19 @@ describe("clock", () => {
     expect(sim.clock).toBe("12:54:05 2 Dec 2026");
     expect(sim.log).toContain("cli:copy running-config startup-config");
     expect(r.clock).toContain("12:54:05");
+  });
+  it("continues when a log message covers the prompt after the time zone", async () => {
+    const sim = new SimSwitch({ hostname: "SW", users: { hs: admin.password }, coverPrompt: true });
+    const s = await loggedIn(sim);
+    const now = new Date(Date.UTC(2026, 11, 2, 7, 24, 5));
+    await syncClock(s, { family: "c1300", now: () => now, setZone: { name: "IST", minutesEast: 330 }, switchZone: 0 });
+    expect(sim.clock).toBe("12:54:05 2 Dec 2026");
+    expect(sim.log).toContain("cli:copy running-config startup-config");
+  });
+  it("detects a covered prompt", () => {
+    expect(promptCovered("x\nSW(config)#02-Dec-2026 21:34:12 %TIMEMANAGE-N: done\n\n")).toBe(true);
+    expect(promptCovered("SW(config)#")).toBe(false);
+    expect(promptCovered("show\nline one\n")).toBe(false);
   });
   it("without a zone: the switch's own zone, nothing saved", async () => {
     const sim = new SimSwitch({ hostname: "SW", users: { hs: admin.password } });
