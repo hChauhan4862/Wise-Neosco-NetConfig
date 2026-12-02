@@ -10,6 +10,7 @@ interface SessionRecord {
   key: CryptoKey;
   /** Time after which the session is no longer valid. */
   expires: number;
+  idleLimit: number;
   /** Vault it belongs to (createdAt of the wrapped key). */
   vault: number;
 }
@@ -17,8 +18,7 @@ interface SessionRecord {
 const DB = "cisco-tool-session";
 const STORE = "s";
 const ID = "current";
-/** With auto-lock off, a reload still needs the password after this long. */
-export const MAX_SESSION_MS = 12 * 60 * 60_000;
+export const IDLE_LIMIT_MS = 15 * 60_000;
 
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -42,22 +42,18 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
   });
 }
 
-export function sessionLength(autoLockMinutes: number): number {
-  return autoLockMinutes > 0 ? autoLockMinutes * 60_000 : MAX_SESSION_MS;
-}
-
-export async function saveSession(key: CryptoKey, vault: number, autoLockMinutes: number): Promise<void> {
+export async function saveSession(key: CryptoKey, vault: number): Promise<void> {
   cleared = false;
   flag.clear();
   try {
-    await run("readwrite", (s) => s.put({ key, vault, expires: Date.now() + sessionLength(autoLockMinutes) } satisfies SessionRecord, ID));
+    await run("readwrite", (s) => s.put({ key, vault, idleLimit: IDLE_LIMIT_MS, expires: Date.now() + IDLE_LIMIT_MS } satisfies SessionRecord, ID));
   } catch {
     /* private window or storage blocked: the password is asked on reload */
   }
 }
 
 /** Push the expiry forward (called on user activity). */
-export async function touchSession(autoLockMinutes: number): Promise<void> {
+export async function touchSession(): Promise<void> {
   if (cleared) return;
   try {
     // Read and write in one transaction, so a lock (delete) cannot be undone by it.
@@ -68,7 +64,7 @@ export async function touchSession(autoLockMinutes: number): Promise<void> {
       const req = st.get(ID);
       req.onsuccess = () => {
         const r = req.result as SessionRecord | undefined;
-        if (r && r.expires > Date.now() && !cleared) st.put({ ...r, expires: Date.now() + sessionLength(autoLockMinutes) }, ID);
+        if (r && r.expires > Date.now() && !cleared) st.put({ ...r, expires: Date.now() + IDLE_LIMIT_MS }, ID);
       };
       t.oncomplete = () => {
         d.close();
@@ -85,7 +81,7 @@ export async function loadSession(vault: number): Promise<CryptoKey | null> {
   try {
     const r = await run<SessionRecord | undefined>("readonly", (s) => s.get(ID));
     if (!r) return null;
-    if (flag.isSet() || r.expires <= Date.now() || r.vault !== vault || !(r.key instanceof CryptoKey)) {
+    if (r.idleLimit !== IDLE_LIMIT_MS || flag.isSet() || r.expires <= Date.now() || r.vault !== vault || !(r.key instanceof CryptoKey)) {
       await clearSession();
       return null;
     }

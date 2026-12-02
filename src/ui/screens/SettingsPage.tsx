@@ -8,7 +8,6 @@ import { APP_NAME } from "../../core/excel";
 import pkg from "../../../package.json";
 import type { Usage } from "../../platform/kv";
 import { useAppearance, type Appearance } from "../theme";
-import { ShortcutList } from "../components/Shortcuts";
 import { autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
 import { getActiveConnection } from "../connection";
 import { confirmDialog } from "../dialog";
@@ -94,18 +93,7 @@ export function SettingsPage() {
         <Row label="Password" help="Unlocks the app. Changing it re-wraps the key only; a forgotten password cannot be recovered.">
           {changing ? <ChangePassword onDone={() => setChanging(false)} /> : <button onClick={() => setChanging(true)}>Change password…</button>}
         </Row>
-        <Row label="Lock when idle" help="The app locks after this many minutes without use. A reload within this time does not ask for the password. 0 = never.">
-          <div className="with-unit">
-            <input
-              type="number"
-              min={0}
-              max={240}
-              value={app.settings.autoLockMinutes}
-              onChange={(e) => void app.setSettings({ ...app.settings, autoLockMinutes: num(e.target.value, 0, 240) })}
-            />
-            <span className="muted">minutes</span>
-          </div>
-        </Row>
+
       </Section>
 
       <Section title="History & data" desc="What is stored, and how much history is kept.">
@@ -150,11 +138,7 @@ export function SettingsPage() {
 
       <DebugSection />
 
-      <Section title="Keyboard shortcuts" desc="These work anywhere in the app. Press ? to see them in a window.">
-        <div className="set-row" style={{ display: "block" }}>
-          <ShortcutList />
-        </div>
-      </Section>
+
 
       <Section title="Danger zone" desc="Cannot be undone." danger>
         <Row label="Erase everything" help={`Deletes all sites, credentials, history and the password ${here}. Export Excel first.`}>

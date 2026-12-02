@@ -15,7 +15,6 @@ export interface Settings {
   activeSiteId: string | null;
   /** Number of automatic snapshots kept per site. */
   historyLimit: number;
-  autoLockMinutes: number;
   /** SSH host key fingerprints (trust on first use), by host. */
   hostKeys: Record<string, string>;
 }
@@ -24,7 +23,7 @@ export interface Settings {
 export const defaultHistoryLimit = () => (isNative() ? 1000 : 100);
 export const MAX_HISTORY = 5000;
 
-export const DEFAULT_SETTINGS: Settings = { activeSiteId: null, historyLimit: defaultHistoryLimit(), autoLockMinutes: 15, hostKeys: {} };
+export const DEFAULT_SETTINGS: Settings = { activeSiteId: null, historyLimit: defaultHistoryLimit(), hostKeys: {} };
 
 export interface Snapshot {
   key: string;

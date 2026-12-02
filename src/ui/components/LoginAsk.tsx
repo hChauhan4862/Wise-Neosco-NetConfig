@@ -6,28 +6,26 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { Login } from "../../core/cli/session";
+import { DEFAULT_CREDENTIAL } from "../../core/schema";
 import { resetCredentialProblems } from "../../core/rules";
 import { Icon } from "./Icon";
 
 export type Ask =
-  | { kind: "login"; rejected: Login | null; reason: string | null; resolve: (l: Login | null, again?: boolean) => void }
+  | { kind: "login"; ssh?: boolean; rejected: Login | null; reason: string | null; resolve: (l: Login | null) => void }
   | { kind: "new"; step: "username" | "password"; rejected: string | null; keepUsername: string | null; resolve: (l: Login | null) => void };
 
 export function LoginAsk({
   ask,
   credentials,
-  preferred,
   resetName,
 }: {
   ask: Ask;
-  /** All credentials, the built-in default (cisco / cisco) first. */
+  /** User-defined credentials. */
   credentials: Login[];
-  /** Pre-selected for a login (the one chosen on the form, or the last that worked). */
-  preferred: string | null;
   /** The credential marked "Use for Reset" (pre-selected for a forced change). */
   resetName: string | null;
 }) {
-  if (ask.kind === "login") return <AskLogin ask={ask} credentials={credentials} preferred={preferred} />;
+  if (ask.kind === "login") return <AskLogin ask={ask} credentials={credentials} />;
   return <AskNew ask={ask} credentials={credentials.filter((c) => c.username.toLowerCase() !== "cisco")} resetName={resetName} />;
 }
 
@@ -50,11 +48,13 @@ function Frame({ title, children, onSubmit }: { title: string; children: React.R
   );
 }
 
-function AskLogin({ ask, credentials, preferred }: { ask: Extract<Ask, { kind: "login" }>; credentials: Login[]; preferred: string | null }) {
+function AskLogin({ ask, credentials }: { ask: Extract<Ask, { kind: "login" }>; credentials: Login[] }) {
   const first =
-    credentials.find((c) => c.name === preferred && c.name !== ask.rejected?.name) ?? credentials.find((c) => c.name !== ask.rejected?.name) ?? credentials[0];
+    credentials.find((c) => c.name !== ask.rejected?.name) ?? credentials[0];
   const [name, setName] = useState(first?.name ?? "");
-  const [again, setAgain] = useState(true);
+  const [typing,setTyping] = useState(false);
+  const [username,setUsername] = useState("");
+  const [password,setPassword] = useState("");
   const chosen = credentials.find((c) => c.name === name) ?? null;
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && ask.resolve(null);
@@ -62,7 +62,7 @@ function AskLogin({ ask, credentials, preferred }: { ask: Extract<Ask, { kind: "
     return () => window.removeEventListener("keydown", k);
   }, [ask]);
   return (
-    <Frame title="The device asks for a login" onSubmit={() => chosen && ask.resolve(chosen, again)}>
+    <Frame title="The device asks for a login" onSubmit={() => typing ? username && password && ask.resolve({name:"Manual login", username,password}) : chosen && ask.resolve(chosen)}>
       {ask.rejected && (
         <div className="banner bad">
           <span>
@@ -70,7 +70,10 @@ function AskLogin({ ask, credentials, preferred }: { ask: Extract<Ask, { kind: "
           </span>
         </div>
       )}
-      <div className="cred-list" role="radiogroup" aria-label="Credential">
+      {typing ? <div className="form-grid">
+        <label>SSH username<input autoFocus value={username} onChange={e=>setUsername(e.target.value)} /></label>
+        <label>SSH password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
+      </div> : <div className="cred-list" role="radiogroup" aria-label="Credential">
         {credentials.map((c) => (
           <label key={c.name} className={`cred-item${name === c.name ? " active" : ""}`}>
             <input type="radio" name="login-cred" checked={name === c.name} onChange={() => setName(c.name)} />
@@ -81,21 +84,16 @@ function AskLogin({ ask, credentials, preferred }: { ask: Extract<Ask, { kind: "
                   <Icon name="x-circle" size={14} />
                 </span>
               )}
-              {c.username.toLowerCase() === "cisco" && <small className="muted"> factory-new devices only</small>}
             </span>
           </label>
         ))}
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} /> If the device asks again on this connection (it logged out, or restarted), use it without asking
-      </label>
+      </div>}
       <div className="actions">
-        <button type="button" onClick={() => ask.resolve(null)} title="Type the username and password in the console yourself">
-          I'll type it
-        </button>
-        <button className="primary" disabled={!chosen} autoFocus>
-          Log in
-        </button>
+        {typing ? <button type="button" onClick={()=>setTyping(false)}>Back</button> : <>
+          <button type="button" onClick={() => ask.ssh ? setTyping(true) : ask.resolve(null)}>I'll type it</button>
+          <button type="button" onClick={() => ask.resolve({name:String(DEFAULT_CREDENTIAL.name),username:String(DEFAULT_CREDENTIAL.username),password:String(DEFAULT_CREDENTIAL.password)})}>Use default</button>
+        </>}
+        <button className="primary" disabled={typing ? !username || !password : !chosen}>Log in</button>
       </div>
     </Frame>
   );

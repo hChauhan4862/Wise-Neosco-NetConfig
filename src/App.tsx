@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Store } from "./core/store";
 import { defaultKV, requestPersistence } from "./platform/kv";
 import { isNative } from "./platform/native";
-import { clearSession, loadSession, saveSession, touchSession } from "./platform/session";
+import { IDLE_LIMIT_MS, clearSession, loadSession, saveSession, touchSession } from "./platform/session";
 import { LockScreen } from "./ui/screens/LockScreen";
 import { AppProvider, useApp } from "./ui/state";
 import { InventoryPage } from "./ui/screens/InventoryPage";
@@ -80,7 +80,7 @@ export default function App() {
     setStore(s);
     setLocked(false);
     const meta = await Store.meta(kv);
-    if (meta) await saveSession(s.cryptoKey, meta.createdAt, (await s.settings()).autoLockMinutes);
+    if (meta) await saveSession(s.cryptoKey, meta.createdAt);
   };
 
   const lock = useCallback(() => {
@@ -88,6 +88,12 @@ export default function App() {
     void clearSession();
     setLocked(true);
   }, []);
+
+  const logout = () => {
+    void clearSession();
+    setStore(null);
+    setLocked(false);
+  };
 
   if (booting) return <div className="boot">Loading…</div>;
 
@@ -108,7 +114,7 @@ export default function App() {
       {store && (
         <div className={locked ? "hidden" : undefined}>
           <AppProvider store={store} onLock={lock} toast={toast}>
-            <Shell locked={locked} />
+            <Shell locked={locked} logout={logout} />
           </AppProvider>
         </div>
       )}
@@ -124,12 +130,12 @@ export default function App() {
   );
 }
 
-function Shell({ locked }: { locked: boolean }) {
+function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
   const app = useApp();
   const [pageParam, setPage] = useParam("page", "inventory");
   const page = (pageParam in PAGE_LABEL ? pageParam : "inventory") as Page;
   const go = (p: Page) => setPage(p, { push: true });
-  useIdleLock(app.settings.autoLockMinutes, app.lock, locked);
+  useIdleLock(app.lock, locked);
   useLeaveGuard();
   const [help, setHelp] = useState(false);
   useStartupUpdateCheck();
@@ -139,7 +145,7 @@ function Shell({ locked }: { locked: boolean }) {
     settings: () => go("settings"),
     sites: () => go("sites"),
     exportExcel: () => site && void app.exportSite(site),
-    lock: app.lock,
+    lock: logout,
     help: () => setHelp((h) => !h),
   });
   const unsaved = site && site.updatedAt > (site.exportedAt ?? 0) && Object.values(site.tables).some((t) => t.length > 0);
@@ -167,6 +173,19 @@ function Shell({ locked }: { locked: boolean }) {
             ))}
           </nav>
           <span className="grow" />
+          {unsaved && (
+            <div
+              className="export-pill"
+              title={`Changes since ${site!.exportedAt ? `the last Excel export (${new Date(site!.exportedAt).toLocaleString()})` : "the site was created"} are only in this ${isNative() ? "computer" : "browser"}. Keep an Excel copy.`}
+            >
+              <span className="pill-dot" aria-hidden />
+              <span className="pill-text">{site!.exportedAt ? <ExportAge at={site!.exportedAt} /> : "Never exported"}</span>
+              <button onClick={() => void app.exportSite(site!)} title={`Export Excel (${ALT} E)`}>
+                <span className="long">Export Excel</span>
+                <span className="short">Export</span>
+              </button>
+            </div>
+          )}
           <label className="site-switch" title={`Site (${ALT} M: manage sites)`}>
             <Icon name="building" size={15} />
             <select
@@ -184,35 +203,8 @@ function Shell({ locked }: { locked: boolean }) {
               <option value={MANAGE_SITES}>Manage sites…</option>
             </select>
           </label>
-          {unsaved && (
-            <div
-              className="export-pill"
-              title={`Changes since ${site!.exportedAt ? `the last Excel export (${new Date(site!.exportedAt).toLocaleString()})` : "the site was created"} are only in this ${isNative() ? "computer" : "browser"}. Keep an Excel copy.`}
-            >
-              <span className="pill-dot" aria-hidden />
-              <span className="pill-text">{site!.exportedAt ? `Not exported since ${new Date(site!.exportedAt).toLocaleDateString()}` : "Never exported"}</span>
-              <button onClick={() => void app.exportSite(site!)} title={`Export Excel (${ALT} E)`}>
-                <span className="long">Export Excel</span>
-                <span className="short">Export</span>
-              </button>
-            </div>
-          )}
           <UpdateButton />
-          <button className="icon-btn kbd-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
-            <Icon name="keyboard" size={18} />
-          </button>
-          <button className="icon-btn" onClick={app.lock} aria-label="Lock" title={`Lock (${ALT} L)`}>
-            <Icon name="lock" size={18} />
-          </button>
-          <button
-            className={`icon-btn${page === "settings" ? " active" : ""}`}
-            onClick={() => go("settings")}
-            aria-label="Settings"
-            title={`Settings (${ALT} ,)`}
-            aria-current={page === "settings" ? "page" : undefined}
-          >
-            <Icon name="settings" size={18} />
-          </button>
+          <ProfileMenu onSettings={()=>go("settings")} onHelp={()=>setHelp(true)} onLogout={logout} />
         </header>
         <div className="main-scroll">
         {!site && page !== "sites" && page !== "settings" ? (
@@ -238,6 +230,41 @@ function Shell({ locked }: { locked: boolean }) {
       {help && <ShortcutsDialog onClose={() => setHelp(false)} />}
     </div>
   );
+}
+
+function ExportAge({at}:{at:number}) {
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setNow(Date.now()),30_000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const minutes=Math.max(0,Math.floor((now-at)/60_000));
+  const hours=Math.floor(minutes/60), days=Math.floor(hours/24);
+  const age=days ? `${days}d ago` : hours ? `${hours}h ago` : minutes ? `${minutes}m ago` : "just now";
+  return <>Unexported changes · Last export {age}</>;
+}
+
+function ProfileMenu({onSettings,onHelp,onLogout}:{onSettings:()=>void;onHelp:()=>void;onLogout:()=>void}) {
+  const [open,setOpen]=useState(false);
+  const root=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if (!open) return;
+    const outside=(e:PointerEvent)=>{if (!root.current?.contains(e.target as Node)) setOpen(false);};
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"){setOpen(false);trigger.current?.focus();}};
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("keydown",escape);
+    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",escape);};
+  },[open]);
+  const action=(run:()=>void)=>{setOpen(false);trigger.current?.focus();run();};
+  return <div className="profile-menu" ref={root} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) setOpen(false);}}>
+    <button ref={trigger} className="icon-btn" title="Profile" aria-label="Profile" aria-expanded={open} onClick={()=>setOpen(!open)}><Icon name="user" size={20}/></button>
+    {open && <div className="profile-actions card">
+      <button onClick={()=>action(onSettings)}><Icon name="settings"/>Settings</button>
+      <button onClick={()=>action(onHelp)}><Icon name="keyboard"/>Keyboard shortcuts</button>
+      <button onClick={()=>action(onLogout)}><Icon name="lock"/>Logout</button>
+    </div>}
+  </div>;
 }
 
 /** App-wide keys (page keys live on their pages). Single keys never fire while typing. */
@@ -324,30 +351,31 @@ function NoSite({ onGo }: { onGo: () => void }) {
   );
 }
 
-function useIdleLock(minutes: number, lock: () => void, locked: boolean) {
+function useIdleLock(lock: () => void, locked: boolean) {
   const last = useRef(Date.now());
   useEffect(() => {
     if (locked) return;
     last.current = Date.now();
     let touched = 0;
     const bump = () => {
+      if (Date.now() - last.current >= IDLE_LIMIT_MS) { lock(); return; }
       last.current = Date.now();
       // Keep the reload session alive while the user is active (at most every 30 s).
       if (last.current - touched > 30_000) {
         touched = last.current;
-        void touchSession(minutes);
+        void touchSession();
       }
     };
     const evs = ["pointerdown", "keydown", "wheel", "pointermove"];
     for (const e of evs) window.addEventListener(e, bump, { passive: true });
     const t = setInterval(() => {
-      if (minutes && Date.now() - last.current > minutes * 60_000) lock();
+      if (Date.now() - last.current >= IDLE_LIMIT_MS) lock();
     }, 5000);
     return () => {
       for (const e of evs) window.removeEventListener(e, bump);
       clearInterval(t);
     };
-  }, [minutes, lock, locked]);
+  }, [lock, locked]);
 }
 
 /**

@@ -3,7 +3,7 @@ import { CliSession, CliError, type Login, type LoginPolicy } from "../../core/c
 import { baudOrder, openAutoBaud, type Link } from "../../core/cli/link";
 import { ConsoleWatch, describeState, loggedIn as isLoggedIn, needsLogin, type ConsoleState } from "../../core/cli/console";
 import { LoginAsk, type Ask } from "../components/LoginAsk";
-import { DEFAULT_CREDENTIAL, isDefaultCredentialName, normKey, type Row } from "../../core/schema";
+import { isDefaultCredentialName, normKey, type Row } from "../../core/schema";
 import {
   capabilities,
   listPorts,
@@ -35,7 +35,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const site = app.site!;
   const caps = capabilities();
   // The built-in "default" (cisco/cisco) is always first.
-  const creds = [DEFAULT_CREDENTIAL, ...site.tables.credentials];
+  const creds = site.tables.credentials.filter(c => !isDefaultCredentialName(c.name));
   const switches = site.tables.switches;
   const reset = creds.find((c) => c.reset === true) ?? null;
 
@@ -43,9 +43,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const [methodParam, setMethod] = useParam("method", "serial");
   const method = (["serial", "ssh", "telnet"].includes(methodParam) ? methodParam : "serial") as Method;
   const [switchName] = useParam("sw", "");
-  const [credParam, setCredName] = useParam("cred", "");
-  // "" = ask when the device asks for a login (a popup), else that credential is used automatically.
-  const credName = creds.some((c) => c.name === credParam) ? credParam : "";
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [portParam, setPortParam] = useParam("port", "");
   const portId = portParam;
@@ -53,7 +50,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const [baud, setBaud] = useParam("baud", "auto");
   const [host, setHost] = useParam("host", "");
   const [tcpPort, setTcpPort] = useParam("tport", "");
-  const [autoLogin, setAutoLogin] = useFlag("autologin", true);
   // After an automatic login, read the running configuration straight away.
   const [autoRead, setAutoRead] = useFlag("autoread", true);
   const [readRequest, setReadRequest] = useState(0);
@@ -86,8 +82,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     askRef.current = a;
     setAskState(a);
   };
-  // Used without asking when the device asks again on this connection (it logged out or restarted).
-  const lastGood = useRef<Login | null>(null);
   const loginGen = useRef(0);
   const loginRunning = useRef(false);
   const panelBusyRef = useRef(false);
@@ -136,18 +130,12 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   useEffect(() => () => void disconnect(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const credential = (name: string): Login | null => {
-    const c = creds.find((x) => x.name === name);
-    return c ? { name: String(c.name), username: String(c.username ?? ""), password: String(c.password ?? "") } : null;
-  };
-
   /** `logout: false` when the switch is restarting anyway (after a factory reset). */
   const disconnect = async (logout = true) => {
     // Stop a login in progress and close its popup.
     loginGen.current++;
     askRef.current?.resolve(null);
     setAsk(null);
-    lastGood.current = null;
     for (const f of cleanup.current) f();
     cleanup.current = [];
     const l = linkRef.current;
@@ -188,10 +176,10 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   const connect = async () => {
     await disconnect();
-    let login = credName ? credential(credName) : null;
+    let login: Login | null = null;
     // SSH logs in while connecting: ask first.
-    if (method === "ssh" && !login) {
-      const r = await askUser<{ l: Login | null }>((resolve) => ({ kind: "login", rejected: null, reason: null, resolve: (l) => resolve({ l }) }));
+    if (method === "ssh") {
+      const r = await askUser<{ l: Login | null }>((resolve) => ({ kind: "login", ssh: true, rejected: null, reason: null, resolve: (l) => resolve({ l }) }));
       if (!r.l) return;
       login = r.l;
     }
@@ -227,38 +215,30 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     // Typing is always possible: the app waits while you type.
     setInteractive(true);
     term.current?.note(`Connected ${l.label}`);
-    if (!autoLogin) {
-      setStatus({ kind: "ok", text: `Connected ${l.label}. Type in the console.` });
-      term.current?.focus();
-      return;
-    }
     // Later login prompts on this connection (the switch logged out or restarted): log in again.
     const w = watchRef.current;
     cleanup.current.push(
       w.onChange((st) => {
-        if (needsLogin(st) && !loginRunning.current && !panelBusyRef.current && linkRef.current === l) void runLogin(l, "", login, false);
+        if (needsLogin(st) && !loginRunning.current && !panelBusyRef.current && linkRef.current === l) void runLogin(l, "");
       }),
     );
-    await runLogin(l, seedText, login, true);
+    await runLogin(l, seedText);
   };
 
   /**
    * Log in by reacting to what the console shows: waits while the switch boots, asks which
-   * credential to use when it asks for a login (or uses the one chosen on the form), and
+   * credential to use when it asks for a login, and
    * asks to confirm a new login when the switch forces one.
    */
-  const runLogin = async (l: Link, seed: string, fixed: Login | null, first: boolean) => {
+  const runLogin = async (l: Link, seed: string) => {
     if (loginRunning.current) return;
     loginRunning.current = true;
     const gen = ++loginGen.current;
     const session = new CliSession(l);
-    let fixedUsed = false;
-    let again = true;
     const loginKinds: ConsoleState["kind"][] = ["username", "password", "new-username", "new-password", "confirm-password"];
     const policy: LoginPolicy = {
       seed,
-      // A serial console still logged in from earlier is logged out first, so the login is really tested.
-      reauthenticate: first && l.kind === "serial",
+      reauthenticate: false,
       userActive: () => watchRef.current?.userActive() ?? false,
       cancelled: () => loginGen.current !== gen || linkRef.current !== l,
       onState: (st) => {
@@ -268,28 +248,13 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
         setStatus({ kind: warn ? "warn" : "busy", text: describeState(st) });
       },
       credential: async ({ rejected, reason }) => {
-        if (!rejected) {
-          if (lastGood.current) return lastGood.current;
-          if (fixed && !fixedUsed) {
-            fixedUsed = true;
-            setStatus({ kind: "busy", text: `Logging in with “${fixed.name}”…` });
-            return fixed;
-          }
-        } else if (lastGood.current?.name === rejected.name) lastGood.current = null;
         setStatus({
           kind: "warn",
           text: rejected ? `“${rejected.name}” was refused. Choose another credential, or type it in the console.` : "The device asks for a login: choose a credential, or type it in the console.",
         });
-        const r = await askUser<{ l: Login | null; again: boolean }>((resolve) => ({
-          kind: "login",
-          rejected,
-          reason,
-          resolve: (x, a) => resolve({ l: x, again: a ?? true }),
-        }));
-        again = r.again;
-        if (!r.l) setStatus({ kind: "ok", text: "Type the username and password in the console. The app waits." });
-        else setStatus({ kind: "busy", text: `Logging in with “${r.l.name}”…` });
-        return r.l;
+        const login = await askUser<Login | null>((resolve) => ({ kind: "login", rejected, reason, resolve }));
+        setStatus(login ? { kind: "busy", text: `Logging in with “${login.name}”…` } : { kind: "ok", text: "Type the username and password in the console." });
+        return login;
       },
       newCredential: async ({ step, rejected, keepUsername }) => {
         setStatus({ kind: "warn", text: "The device requires a new username and password: confirm the login to set." });
@@ -301,7 +266,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     };
     try {
       const r = await session.loginWith(policy);
-      if (r.verified && again) lastGood.current = r.credential;
       setLoggedIn(r.manual || !r.credential.name ? null : r.credential);
       const host = r.hostname || "the switch";
       const parts = r.changed
@@ -413,17 +377,14 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   const credentialChanged = (c: Login) => {
     setLoggedIn(c);
-    setCredName(c.name);
-    setStatus({ kind: "ok", text: `The switch login is now “${c.name}” (user ${c.username}). It is also picked for the next connection.` });
+    setStatus({ kind: "ok", text: `The switch login is now “${c.name}” (user ${c.username}).` });
   };
 
   const afterReset = (h: string) => {
-    // The switch comes back with the factory cisco / cisco login: pick the built-in default.
-    setCredName(String(DEFAULT_CREDENTIAL.name));
     void disconnect(false).then(() =>
       setStatus({
         kind: "warn",
-        text: `${h} is resetting to factory default and restarting. Connect again (now is fine: the app waits while it starts). It logs in with cisco / cisco and asks you to confirm the new login the switch requires.`,
+        text: `${h} is resetting to factory default and restarting. Connect again (now is fine: the app waits while it starts). Choose Use default when the device asks for a login.`,
       }),
     );
   };
@@ -617,17 +578,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
               </div>
             ) : (
               <div className="form-row">
-                <label>
-                  <span>Login</span>
-                  <select value={credName} onChange={(e) => setCredName(e.target.value)} disabled={connected} title="Ask: a popup appears when the device asks for a login">
-                    <option value="">Ask when the device asks</option>
-                    {creds.map((c) => (
-                      <option key={String(c.name)} value={String(c.name)}>
-                        {String(c.name)} ({c === DEFAULT_CREDENTIAL ? "cisco/cisco" : String(c.username)}){c.reset ? " ★ reset" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {method === "serial" ? (
                   <>
                     <label className="grow">
@@ -682,27 +632,9 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
                 )}
               </div>
             )}
-            {methodSupported && isDefaultCredentialName(credName) && (
-              <div className={`banner ${reset ? "warn" : "bad"} cred-warn`}>
-                {reset ? (
-                  <span>
-                    <b>cisco / cisco</b> only works on a factory-new switch. At its first login the switch asks for a new username and password: the app then sets{" "}
-                    <b>“{String(reset.name)}”</b> (user {String(reset.username)}) on it and saves it.
-                  </span>
-                ) : (
-                  <span>
-                    <b>cisco / cisco</b> only works on a factory-new switch, and no credential is marked “Use for Reset”: the forced first-login change cannot be done. Mark one
-                    under Inventory → Credentials.
-                  </span>
-                )}
-              </div>
-            )}
             <div className="form-row bottom">
-              <label className="check">
-                <input type="checkbox" checked={autoLogin} onChange={(e) => setAutoLogin(e.target.checked)} disabled={connected} /> Handle the login
-              </label>
               <label className="check" title="After logging in, read the running configuration and compare it with the inventory">
-                <input type="checkbox" checked={autoLogin && autoRead} onChange={(e) => setAutoRead(e.target.checked)} disabled={connected || !autoLogin} /> Read config after login
+                <input type="checkbox" checked={autoRead} onChange={(e) => setAutoRead(e.target.checked)} disabled={connected} /> Read config after login
               </label>
 
               <span className="grow" />
@@ -767,8 +699,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
       {ask && (
         <LoginAsk
           ask={ask}
-          credentials={creds.map((c) => ({ name: String(c.name), username: c === DEFAULT_CREDENTIAL ? "cisco" : String(c.username ?? ""), password: String(c.password ?? "") }))}
-          preferred={lastGood.current?.name ?? (credName || null)}
+          credentials={creds.map((c) => ({ name: String(c.name), username: String(c.username ?? ""), password: String(c.password ?? "") }))}
           resetName={reset ? String(reset.name) : null}
         />
       )}

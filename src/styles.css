@@ -2270,3 +2270,8 @@ ins {
 @media (max-width: 759px) {
   .topo-panel { top: auto; bottom: 0; right: 0; width: 100%; max-height: 46%; overscroll-behavior: contain; }
 }
+
+.profile-menu { position: relative; flex: none; }
+.profile-actions { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); min-width: 180px; padding: 5px; box-shadow: var(--shadow-pop); }
+.profile-actions button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px; border: 0; background: transparent; text-align: left; }
+.profile-actions button:hover, .profile-actions button:focus-visible { background: var(--raised); }
