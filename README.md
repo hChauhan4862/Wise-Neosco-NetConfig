@@ -46,3 +46,19 @@ Cisco Catalyst 1300 (CBS-style CLI) and Catalyst 9300X (IOS-XE), including their
 
 The desktop builds are not code-signed yet. The [release notes](.github/release-notes.md) explain how to open them the first time on macOS and Windows, and the drivers and permissions the serial console needs.
 
+## Quick start
+
+1. Open the app and **set a password**. It encrypts all data and cannot be recovered: forgetting it means erasing everything and importing your Excel backup.
+2. Create a site, then fill the inventory in the app or **Import / Export → Download template**, fill it in Excel, and import it.
+3. Add your logins under **Inventory → Credentials** and mark one **Use for Reset** for new switches.
+4. **Connect**: choose the credential and the port (or the IP for SSH), then *Connect*. The app logs in, reads the configuration and offers only the inventory switches of the connected model to pick from.
+5. Open **Compare**, review the commands, **Apply**. Export Excel regularly: it is your backup.
+
+## Security
+
+- Every stored record is encrypted with AES-256-GCM. The data key is wrapped with your password (PBKDF2-SHA256, 600 000 rounds); changing the password re-wraps it.
+- The app locks after 15 idle minutes (configurable); a connected console stays open while locked.
+- Excel exports contain passwords in plain text on purpose (they are the backup), so keep them safe.
+
+Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md).
+
