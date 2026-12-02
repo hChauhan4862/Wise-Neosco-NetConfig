@@ -1,7 +1,7 @@
 {
   "name": "wise-neosco-netconfig",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.0.0",
   "description": "Plan, document and configure Cisco switches from one inventory: web and desktop app.",
   "license": "MIT",
   "repository": {
