@@ -1,6 +1,6 @@
 [package]
 name = "cisco-tool"
-version = "1.0.1"
+version = "1.0.2"
 description = "Cisco Tool"
 license = "MIT"
 repository = "https://github.com/hChauhan4862/cisco-tool"
