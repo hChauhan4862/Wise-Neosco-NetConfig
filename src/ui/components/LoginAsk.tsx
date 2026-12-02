@@ -49,12 +49,11 @@ function Frame({ title, children, onSubmit }: { title: string; children: React.R
 }
 
 function AskLogin({ ask, credentials }: { ask: Extract<Ask, { kind: "login" }>; credentials: Login[] }) {
-  const first =
-    credentials.find((c) => c.name !== ask.rejected?.name) ?? credentials[0];
+  const first = credentials.find((c) => c.name !== ask.rejected?.name) ?? credentials[0];
   const [name, setName] = useState(first?.name ?? "");
-  const [typing,setTyping] = useState(false);
-  const [username,setUsername] = useState("");
-  const [password,setPassword] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const chosen = credentials.find((c) => c.name === name) ?? null;
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && ask.resolve(null);
@@ -62,7 +61,10 @@ function AskLogin({ ask, credentials }: { ask: Extract<Ask, { kind: "login" }>; 
     return () => window.removeEventListener("keydown", k);
   }, [ask]);
   return (
-    <Frame title="The device asks for a login" onSubmit={() => typing ? username && password && ask.resolve({name:"Manual login", username,password}) : chosen && ask.resolve(chosen)}>
+    <Frame
+      title="The device asks for a login"
+      onSubmit={() => (typing ? username && password && ask.resolve({ name: "Manual login", username, password }) : chosen && ask.resolve(chosen))}
+    >
       {ask.rejected && (
         <div className="banner bad">
           <span>
@@ -70,30 +72,61 @@ function AskLogin({ ask, credentials }: { ask: Extract<Ask, { kind: "login" }>; 
           </span>
         </div>
       )}
-      {typing ? <div className="form-grid">
-        <label>SSH username<input autoFocus value={username} onChange={e=>setUsername(e.target.value)} /></label>
-        <label>SSH password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
-      </div> : <div className="cred-list" role="radiogroup" aria-label="Credential">
-        {credentials.map((c) => (
-          <label key={c.name} className={`cred-item${name === c.name ? " active" : ""}`}>
-            <input type="radio" name="login-cred" checked={name === c.name} onChange={() => setName(c.name)} />
-            <span>
-              <b>{c.name}</b> <span className="muted">user {c.username}</span>
-              {ask.rejected?.name === c.name && (
-                <span className="cred-icon bad" title="Refused just now" aria-label="Refused just now">
-                  <Icon name="x-circle" size={14} />
-                </span>
-              )}
-            </span>
+      {typing ? (
+        <div className="form-grid">
+          <label>
+            SSH username
+            <input autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
           </label>
-        ))}
-      </div>}
+          <label>
+            SSH password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+        </div>
+      ) : (
+        <div className="cred-list" role="radiogroup" aria-label="Credential">
+          {credentials.map((c) => (
+            <label key={c.name} className={`cred-item${name === c.name ? " active" : ""}`}>
+              <input type="radio" name="login-cred" checked={name === c.name} onChange={() => setName(c.name)} />
+              <span>
+                <b>{c.name}</b> <span className="muted">user {c.username}</span>
+                {ask.rejected?.name === c.name && (
+                  <span className="cred-icon bad" title="Refused just now" aria-label="Refused just now">
+                    <Icon name="x-circle" size={14} />
+                  </span>
+                )}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
       <div className="actions">
-        {typing ? <button type="button" onClick={()=>setTyping(false)}>Back</button> : <>
-          <button type="button" onClick={() => ask.ssh ? setTyping(true) : ask.resolve(null)}>I'll type it</button>
-          <button type="button" onClick={() => ask.resolve({name:String(DEFAULT_CREDENTIAL.name),username:String(DEFAULT_CREDENTIAL.username),password:String(DEFAULT_CREDENTIAL.password)})}>Use default</button>
-        </>}
-        <button className="primary" disabled={typing ? !username || !password : !chosen}>Log in</button>
+        {typing ? (
+          <button type="button" onClick={() => setTyping(false)}>
+            Back
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={() => (ask.ssh ? setTyping(true) : ask.resolve(null))}>
+              I'll type it
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                ask.resolve({
+                  name: String(DEFAULT_CREDENTIAL.name),
+                  username: String(DEFAULT_CREDENTIAL.username),
+                  password: String(DEFAULT_CREDENTIAL.password),
+                })
+              }
+            >
+              Use default
+            </button>
+          </>
+        )}
+        <button className="primary" disabled={typing ? !username || !password : !chosen}>
+          Log in
+        </button>
       </div>
     </Frame>
   );
@@ -124,8 +157,8 @@ function AskNew({ ask, credentials, resetName }: { ask: Extract<Ask, { kind: "ne
   return (
     <Frame title="The device requires a new username and password" onSubmit={() => chosen && ask.resolve(chosen)}>
       <p className="muted small">
-        A factory-new device (or an expired login) must get a new login before it can be used. Choose the one to set: nothing is typed until you confirm. The
-        password must follow the device rules (8+ characters, 3 kinds of characters, no username, no “cisco”…).
+        A factory-new device (or an expired login) must get a new login before it can be used. Choose the one to set: nothing is typed until you
+        confirm. The password must follow the device rules (8+ characters, 3 kinds of characters, no username, no “cisco”…).
       </p>
       {ask.rejected && (
         <div className="banner bad">

@@ -241,7 +241,7 @@ function ExportAge({at}:{at:number}) {
   const minutes=Math.max(0,Math.floor((now-at)/60_000));
   const hours=Math.floor(minutes/60), days=Math.floor(hours/24);
   const age=days ? `${days}d ago` : hours ? `${hours}h ago` : minutes ? `${minutes}m ago` : "just now";
-  return <>Unexported changes · Last export {age}</>;
+  return <><span className="export-age-label">Last export </span>{age}</>;
 }
 
 function ProfileMenu({onSettings,onHelp,onLogout}:{onSettings:()=>void;onHelp:()=>void;onLogout:()=>void}) {

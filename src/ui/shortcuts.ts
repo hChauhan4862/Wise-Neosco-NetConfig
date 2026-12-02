@@ -11,7 +11,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: [`${ALT} ,`], what: "Settings" },
       { keys: [`${ALT} M`], what: "Manage sites" },
       { keys: [`${ALT} E`], what: "Export Excel" },
-      { keys: [`${ALT} L`], what: "Logout the app" },
+      { keys: [`${ALT} L`], what: "Log out of the app" },
       { keys: ["/"], what: "Search on this page" },
       { keys: [`${MOD} K`], what: "Search on this page" },
       { keys: ["?"], what: "This list" },

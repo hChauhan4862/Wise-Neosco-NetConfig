@@ -34,7 +34,6 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   const app = useApp();
   const site = app.site!;
   const caps = capabilities();
-  // The built-in "default" (cisco/cisco) is always first.
   const creds = site.tables.credentials.filter(c => !isDefaultCredentialName(c.name));
   const switches = site.tables.switches;
   const reset = creds.find((c) => c.reset === true) ?? null;
@@ -176,12 +175,12 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
 
   const connect = async () => {
     await disconnect();
+    const opening = loginGen.current;
     let login: Login | null = null;
     // SSH logs in while connecting: ask first.
     if (method === "ssh") {
-      const r = await askUser<{ l: Login | null }>((resolve) => ({ kind: "login", ssh: true, rejected: null, reason: null, resolve: (l) => resolve({ l }) }));
-      if (!r.l) return;
-      login = r.l;
+      login = await askUser<Login | null>((resolve) => ({ kind: "login", ssh: true, rejected: null, reason: null, resolve }));
+      if (!login) return;
     }
     setStatus({ kind: "busy", text: "Opening the connection…" });
     let l: Link;
@@ -191,6 +190,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     } catch (e) {
       return setStatus({ kind: "error", text: (e as Error).message || String(e) });
     }
+    if (opening !== loginGen.current || !term.current) { await l.close(); return; }
     // What the switch printed while the baud rate was found is shown and used (a login prompt on screen).
     term.current?.feed(seen);
     const seedText = new TextDecoder().decode(seen);
@@ -219,7 +219,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     const w = watchRef.current;
     cleanup.current.push(
       w.onChange((st) => {
-        if (needsLogin(st) && !loginRunning.current && !panelBusyRef.current && linkRef.current === l) void runLogin(l, "");
+        if (needsLogin(st) && !loginRunning.current && !panelBusyRef.current && linkRef.current === l) void runLogin(l, w.text());
       }),
     );
     await runLogin(l, seedText);
@@ -280,11 +280,8 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
         : r.manual
           ? [`Logged in to ${host} (${r.mode} mode), typed in the console.`]
           : r.verified
-            ? [
-                r.wasLoggedIn ? "The console was still logged in from an earlier session, so the app logged it out first." : "",
-                `Logged in to ${host} (${r.mode} mode) with “${r.credential.name}”.`,
-              ]
-            : [`${host} gave a prompt without asking for a username or password (no console login is set on it).`];
+            ? [`Logged in to ${host} (${r.mode} mode) with “${r.credential.name}”.`]
+            : [`${host} gave a prompt without asking for a username or password.`];
       const kind = r.changed ? (r.persisted === "failed" ? "error" : "ok") : r.verified || r.manual ? "ok" : "warn";
       setStatus({ kind, text: parts.filter(Boolean).join(" ") });
       term.current?.note(
