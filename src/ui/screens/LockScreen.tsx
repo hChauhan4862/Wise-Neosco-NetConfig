@@ -71,7 +71,7 @@ export function LockScreen({
   return (
     <div className="lockscreen">
       <form className="card lockcard" onSubmit={submit}>
-        <Brand big size={44} sub={`${isNative() ? "Desktop" : "Web"} · data stays on this ${isNative() ? "computer" : "browser"}`} />
+        <Brand big size={44} sub={`NetConfig Tool · data stays on this ${isNative() ? "computer" : "browser"}`} />
         {mode === "loading" && <p>Loading…</p>}
         {mode === "setup" && (
           <>

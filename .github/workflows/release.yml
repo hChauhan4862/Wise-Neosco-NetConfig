@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "Cisco Tool $TAG" --notes-file .github/release-notes.md
+            gh release create "$TAG" --draft --title "Wise Neosco NetConfig $TAG" --notes-file .github/release-notes.md
           fi
           echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
 

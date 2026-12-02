@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    cisco_tool_lib::run()
+    wise_neosco_netconfig_lib::run()
 }

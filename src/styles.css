@@ -1,5 +1,5 @@
 /*
- * Cisco Tool – styles.
+ * Wise Neosco NetConfig – styles.
  *
  * Colours: T3 Code's "Ocean" theme, copied role by role from its source (light, plus its dark
  * variant). Type: T3 Code's font stack and sizes (14px base = text-sm, 12px = text-xs).
@@ -18,6 +18,8 @@
   --input: oklch(0.832939 0.017389 252.598);
   --focus: oklch(0.536684 0.120219 247.01);
   --accent: oklch(0.536684 0.120219 247.01);
+  --brand-a: #1f7fbf;
+  --brand-b: #1d4f8f;
   --accent-text: oklch(0.990339 0.008411 325.64);
   --accent-surface: oklch(0.91295 0.018827 241.836);
   --accent-surface-text: oklch(0.222003 0.03479 328.979);
@@ -61,6 +63,10 @@
     --input: oklch(0.500905 0.043574 244.781);
     --focus: oklch(0.758933 0.105833 241.548);
     --accent: oklch(0.758933 0.105833 241.548);
+  --brand-a: #6cc3f2;
+  --brand-b: #8fb2f0;
+    --brand-a: #6cc3f2;
+    --brand-b: #8fb2f0;
     --accent-text: oklch(0.222003 0.03479 328.979);
     --accent-surface: oklch(0.413315 0.051874 243.855);
     --accent-surface-text: oklch(0.990339 0.008411 325.64);
@@ -408,8 +414,11 @@ main {
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.wordmark .x {
-  color: var(--accent);
+.wordmark .wa {
+  color: var(--brand-a);
+}
+.wordmark .wb {
+  color: var(--brand-b);
 }
 .brand.big .wordmark {
   font-size: 22px;

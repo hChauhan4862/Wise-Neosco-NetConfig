@@ -1,4 +1,4 @@
-# Contributing to Cisco Tool
+# Contributing to Wise Neosco NetConfig
 
 Thanks for helping. Bug reports, switch transcripts, fixes and ideas are all welcome.
 By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("cisco-tool-debuglog-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("wise-neosco-debuglog-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
     }

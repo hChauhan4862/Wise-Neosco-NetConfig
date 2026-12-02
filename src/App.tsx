@@ -154,7 +154,7 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
     <div className="shell">
       <main>
         <header className="topbar">
-          <Brand sub={isNative() ? "Desktop" : "Web"} />
+          <Brand sub="NetConfig Tool" />
           <nav className="topnav" aria-label="Pages">
             {NAV.map((n) => (
               <button

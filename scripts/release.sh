@@ -37,6 +37,6 @@ git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Ca
 if ! git diff --cached --quiet; then
   git commit -m "Release v$VERSION"
 fi
-git tag -a "v$VERSION" -m "Cisco Tool v$VERSION"
+git tag -a "v$VERSION" -m "Wise Neosco NetConfig v$VERSION"
 git push origin main "v$VERSION"
 echo "Pushed v$VERSION. Follow the build: gh run watch \$(gh run list --workflow release.yml -L1 --json databaseId -q '.[0].databaseId')"

@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="72" height="72" alt="Cisco Tool logo">
+<img src="assets/icon.svg" width="72" height="72" alt="Wise Neosco NetConfig logo">
 
-# Cisco Tool
+# Wise Neosco NetConfig
 
 **Plan, document and configure Cisco switches for a whole site, from one inventory.**
 In the browser or as a desktop app for macOS, Windows and Linux.
 
-[![CI](https://github.com/hChauhan4862/cisco-tool/actions/workflows/ci.yml/badge.svg)](https://github.com/hChauhan4862/cisco-tool/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/hChauhan4862/cisco-tool?label=release)](https://github.com/hChauhan4862/cisco-tool/releases/latest)
+[![CI](https://github.com/hChauhan4862/wise-neosco-netconfig/actions/workflows/ci.yml/badge.svg)](https://github.com/hChauhan4862/wise-neosco-netconfig/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hChauhan4862/wise-neosco-netconfig?label=release)](https://github.com/hChauhan4862/wise-neosco-netconfig/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[**Open the web app**](https://hchauhan4862.github.io/cisco-tool/) · [**Download**](https://github.com/hChauhan4862/cisco-tool/releases/latest) · [Report a bug](https://github.com/hChauhan4862/cisco-tool/issues/new/choose) · [Contribute](CONTRIBUTING.md)
+[**Open the web app**](https://hchauhan4862.github.io/wise-neosco-netconfig/) · [**Download**](https://github.com/hChauhan4862/wise-neosco-netconfig/releases/latest) · [Report a bug](https://github.com/hChauhan4862/wise-neosco-netconfig/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -19,7 +19,7 @@ In the browser or as a desktop app for macOS, Windows and Linux.
 
 ## What it does
 
-Cisco Tool keeps a site's network in one place (VLANs, switches, ports, uplinks, connected devices and logins) and uses that inventory to set up and check the real switches over the console cable, SSH or Telnet.
+Wise Neosco NetConfig keeps a site's network in one place (VLANs, switches, ports, uplinks, connected devices and logins) and uses that inventory to set up and check the real switches over the console cable, SSH or Telnet.
 
 - **Inventory** with checks as you type: duplicate or out-of-subnet IPs, overlapping subnets, unknown VLANs, ports a model does not have, fiber on a copper port, PoE budget, peer links that do not match on both ends, and more.
 - **Excel in and out.** Export one formatted workbook with drop-downs and a Read Me sheet; edit it in Excel; import it back and review every new (green), changed (amber) and removed (red) row before anything is saved.
@@ -34,13 +34,13 @@ Cisco Tool keeps a site's network in one place (VLANs, switches, ports, uplinks,
 
 ### Supported switches
 
-Cisco Catalyst 1300 (CBS-style CLI) and Catalyst 9300X (IOS-XE), including their port layouts. Other models can be added to the Models list; tell us about firmware that behaves differently with the [Switch / CLI support](https://github.com/hChauhan4862/cisco-tool/issues/new?template=switch_support.yml) form.
+Cisco Catalyst 1300 (CBS-style CLI) and Catalyst 9300X (IOS-XE), including their port layouts. Other models can be added to the Models list; tell us about firmware that behaves differently with the [Switch / CLI support](https://github.com/hChauhan4862/wise-neosco-netconfig/issues/new?template=switch_support.yml) form.
 
 ## Get it
 
 | | Web app | Desktop app |
 |---|---|---|
-| **Get it** | [hchauhan4862.github.io/cisco-tool](https://hchauhan4862.github.io/cisco-tool/) | [Latest release](https://github.com/hChauhan4862/cisco-tool/releases/latest): macOS `.dmg` (Apple Silicon and Intel), Windows `.msi` / `.exe`, Linux `.AppImage` / `.deb` / `.rpm` |
+| **Get it** | [hchauhan4862.github.io/wise-neosco-netconfig](https://hchauhan4862.github.io/wise-neosco-netconfig/) | [Latest release](https://github.com/hChauhan4862/wise-neosco-netconfig/releases/latest): macOS `.dmg` (Apple Silicon and Intel), Windows `.msi` / `.exe`, Linux `.AppImage` / `.deb` / `.rpm` |
 | **Data** | Browser storage of that browser profile (IndexedDB) | SQLite file in the app data folder |
 | **USB / serial console** | Chrome or Edge on a computer (Web Serial) | ✓ all platforms |
 | **SSH / Telnet** | Not possible in a browser | ✓ |

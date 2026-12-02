@@ -7,7 +7,7 @@ import { sampleSite } from "./sample";
 import { legacyPeer, normalizeCredentials } from "./lists";
 import { DEFAULT_CREDENTIAL, DEPENDS, SITE_FIELDS, TABLES, cellText, emptyTables, normKey, type Row, type Site, type SiteInfo, type TableDef, type Tables } from "./schema";
 
-export const APP_NAME = "Cisco Tool";
+export const APP_NAME = "Wise Neosco NetConfig";
 const FORMAT_VERSION = 1;
 
 const C = {

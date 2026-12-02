@@ -292,7 +292,7 @@ function DebugSection() {
   const save = async () => {
     setBusy(true);
     try {
-      if (await exportDebugLog(`cisco-tool-debug_${fileStamp()}.log`)) app.toast("Debug log saved.");
+      if (await exportDebugLog(`wise-neosco-debug_${fileStamp()}.log`)) app.toast("Debug log saved.");
     } catch (e) {
       app.toast((e as Error).message, "error");
     } finally {

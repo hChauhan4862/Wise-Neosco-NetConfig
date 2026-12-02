@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cisco Tool",
+  "productName": "Wise Neosco NetConfig",
   "version": "1.2.0",
   "identifier": "com.ciscotool.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Cisco Tool",
+        "title": "Wise Neosco NetConfig",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -40,13 +40,18 @@
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"
     },
+    "windows": {
+      "wix": {
+        "upgradeCode": "a7eac363-6abc-564e-ab52-6a89f0da0545"
+      }
+    },
     "createUpdaterArtifacts": true
   },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA5M0Y5MkE5RDI2RTg1RjMKUldUemhXN1NxWkkvQ2FHMldMMCtDZTJoSnU5cWM4cE9namYza0treGVQMkJoeTV4UnlMVmhFb2QK",
       "endpoints": [
-        "https://github.com/hChauhan4862/cisco-tool/releases/latest/download/latest.json"
+        "https://github.com/hChauhan4862/wise-neosco-netconfig/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

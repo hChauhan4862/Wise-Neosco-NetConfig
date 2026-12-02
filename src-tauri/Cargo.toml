@@ -1,14 +1,14 @@
 [package]
-name = "cisco-tool"
+name = "wise-neosco-netconfig"
 version = "1.2.0"
-description = "Cisco Tool"
+description = "Wise Neosco NetConfig"
 license = "MIT"
-repository = "https://github.com/hChauhan4862/cisco-tool"
+repository = "https://github.com/hChauhan4862/wise-neosco-netconfig"
 edition = "2021"
 publish = false
 
 [lib]
-name = "cisco_tool_lib"
+name = "wise_neosco_netconfig_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

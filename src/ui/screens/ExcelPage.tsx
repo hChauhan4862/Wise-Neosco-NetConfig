@@ -38,7 +38,7 @@ export function ExcelPage() {
 
   const template = async () => {
     const bytes = await exportWorkbook(newSite("New site"), { examples: true });
-    await saveFile("Cisco-Tool_template.xlsx", bytes, XLSX_MIME);
+    await saveFile("Wise-Neosco-NetConfig_template.xlsx", bytes, XLSX_MIME);
   };
 
   if (pending) return <ImportPreview pending={pending} onDone={() => setPending(null)} />;

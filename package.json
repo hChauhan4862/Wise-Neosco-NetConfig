@@ -1,12 +1,12 @@
 {
-  "name": "cisco-tool",
+  "name": "wise-neosco-netconfig",
   "private": true,
   "version": "1.2.0",
   "description": "Plan, document and configure Cisco switches from one inventory: web and desktop app.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hChauhan4862/cisco-tool.git"
+    "url": "https://github.com/hChauhan4862/wise-neosco-netconfig.git"
   },
   "type": "module",
   "scripts": {

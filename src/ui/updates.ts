@@ -101,4 +101,4 @@ export function useStartupUpdateCheck(): void {
   }, []);
 }
 
-export const RELEASES_URL = "https://github.com/hChauhan4862/cisco-tool/releases";
+export const RELEASES_URL = "https://github.com/hChauhan4862/wise-neosco-netconfig/releases";

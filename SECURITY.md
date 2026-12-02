@@ -1,6 +1,6 @@
 # Security policy
 
-Cisco Tool stores switch credentials and talks to network equipment, so security reports matter.
+Wise Neosco NetConfig stores switch credentials and talks to network equipment, so security reports matter.
 
 ## Supported versions
 

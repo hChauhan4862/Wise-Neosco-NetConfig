@@ -11,6 +11,6 @@ edit("package.json", (s) => s.replace(/"version": "[^"]+"/, `"version": "${v}"`)
 edit("src-tauri/tauri.conf.json", (s) => s.replace(/"version": "[^"]+"/, `"version": "${v}"`));
 edit("src-tauri/Cargo.toml", (s) => s.replace(/^version = "[^"]+"/m, `version = "${v}"`));
 edit("src-tauri/Cargo.lock", (s) =>
-  s.replace(/(name = "cisco-tool"\nversion = )"[^"]+"/, `$1"${v}"`),
+  s.replace(/(name = "wise-neosco-netconfig"\nversion = )"[^"]+"/, `$1"${v}"`),
 );
 console.log(`Version set to ${v}`);
