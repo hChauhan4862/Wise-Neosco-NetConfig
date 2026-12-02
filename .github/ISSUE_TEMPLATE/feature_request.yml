@@ -1,0 +1,42 @@
+name: Feature request
+description: An idea to make the tool more useful.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what makes it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. Sketches or screenshots welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered, or how you work around it now.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Inventory / Excel
+        - Topology
+        - Connect / console
+        - Read, compare or apply configuration
+        - History / sites / settings
+        - Desktop app / updates
+        - Something else
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself.
