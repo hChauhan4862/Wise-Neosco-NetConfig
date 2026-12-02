@@ -2,7 +2,6 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNo
 import { MAX_HISTORY, Store, defaultHistoryLimit } from "../../core/store";
 import { masterPasswordProblem, WrongPassword } from "../../core/vault";
 import { isNative } from "../../platform/native";
-import { capabilities } from "../../platform/links";
 import { useApp } from "../state";
 import { typeToConfirm } from "../dialog";
 import { APP_NAME } from "../../core/excel";
@@ -10,7 +9,7 @@ import pkg from "../../../package.json";
 import type { Usage } from "../../platform/kv";
 import { useAppearance, type Appearance } from "../theme";
 import { ShortcutList } from "../components/Shortcuts";
-import { RELEASES_URL, autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
+import { autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
 import { getActiveConnection } from "../connection";
 import { confirmDialog } from "../dialog";
 import {
@@ -43,11 +42,15 @@ function Row({ label, help, children }: { label: string; help?: ReactNode; child
   );
 }
 
-function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
+/** Heading and a one-line explanation on the side; the settings in a card next to it. */
+function Section({ title, desc, children, danger = false }: { title: string; desc?: ReactNode; children: ReactNode; danger?: boolean }) {
   return (
-    <section className={`set-section card${danger ? " danger-zone" : ""}`}>
-      <h3>{title}</h3>
-      {children}
+    <section className={`set-section${danger ? " danger-zone" : ""}`}>
+      <div className="set-head">
+        <h3>{title}</h3>
+        {desc && <p className="muted small">{desc}</p>}
+      </div>
+      <div className="set-card card">{children}</div>
     </section>
   );
 }
@@ -60,7 +63,6 @@ export function SettingsPage() {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
   const [appearance, setAppearance] = useAppearance();
-  const caps = capabilities();
   const here = isNative() ? "on this computer" : "in this browser";
 
   useEffect(() => {
@@ -74,7 +76,7 @@ export function SettingsPage() {
 
   return (
     <div className="page settings">
-      <Section title="Appearance">
+      <Section title="Appearance" desc="How the app looks.">
         <Row label="Theme" help="Ocean colours, light or dark. System follows your computer's setting.">
           <div className="seg" role="radiogroup" aria-label="Theme">
             {(["system", "light", "dark"] as Appearance[]).map((a) => (
@@ -88,8 +90,8 @@ export function SettingsPage() {
 
       {isNative() && <UpdatesSection />}
 
-      <Section title="Security">
-        <Row label="Password" help="Unlocks the app. Only the data key is re-encrypted when you change it; there is no way to recover a forgotten password.">
+      <Section title="Security" desc="Everything is encrypted with AES-256-GCM. The key is wrapped with your password (PBKDF2-SHA256, 600 000 rounds).">
+        <Row label="Password" help="Unlocks the app. Changing it re-wraps the key only; a forgotten password cannot be recovered.">
           {changing ? <ChangePassword onDone={() => setChanging(false)} /> : <button onClick={() => setChanging(true)}>Change password…</button>}
         </Row>
         <Row label="Lock when idle" help="The app locks after this many minutes without use. A reload within this time does not ask for the password. 0 = never.">
@@ -104,12 +106,9 @@ export function SettingsPage() {
             <span className="muted">minutes</span>
           </div>
         </Row>
-        <Row label="Lock now" help="A connected console stays connected in the background.">
-          <button onClick={app.lock}>Lock</button>
-        </Row>
       </Section>
 
-      <Section title="History & data">
+      <Section title="History & data" desc="What is stored, and how much history is kept.">
         <Row
           label="Versions kept per site"
           help={`A version is saved before every change (History page); older ones are removed. Default ${defaultHistoryLimit()} ${isNative() ? "in the desktop app" : "in the browser"}.`}
@@ -141,33 +140,23 @@ export function SettingsPage() {
         <Row label="Data size" help="Everything this app has stored, encrypted. Versions are the History of all sites; fewer versions kept = less space.">
           {usage ? <UsageTable u={usage} estimate={estimate} /> : <span className="set-value">…</span>}
         </Row>
-        <Row label="Encryption" help="Every record is encrypted; the key is wrapped with your password.">
-          <span className="set-value">AES-256-GCM · PBKDF2-SHA256, 600 000 rounds</span>
-        </Row>
       </Section>
 
-      <Section title="Connections">
-        <Row label="USB / serial console" help={caps.serial ? "Switch console over USB, USB-C or a USB-serial cable." : "Use Chrome or Edge on a computer, or the desktop app."}>
-          <span className={`cap ${caps.serial ? "yes" : "no"}`}>{caps.serial ? "Available" : "Browser unsupported"}</span>
-        </Row>
-        <Row label="SSH" help={caps.ssh ? "To the switch management IP." : "Browsers cannot open direct network connections: use the desktop app."}>
-          <span className={`cap ${caps.ssh ? "yes" : "no"}`}>{caps.ssh ? "Available" : "Browser unsupported"}</span>
-        </Row>
-        <Row label="Telnet" help={caps.telnet ? "Unencrypted; only where SSH is not set up yet." : "Desktop app only."}>
-          <span className={`cap ${caps.telnet ? "yes" : "no"}`}>{caps.telnet ? "Available" : "Browser unsupported"}</span>
-        </Row>
-        {isNative() && <HostKeys />}
-      </Section>
+      {isNative() && (
+        <Section title="Connections" desc="SSH is trusted on first use.">
+          <HostKeys />
+        </Section>
+      )}
 
       <DebugSection />
 
-      <Section title="Keyboard shortcuts">
+      <Section title="Keyboard shortcuts" desc="These work anywhere in the app. Press ? to see them in a window.">
         <div className="set-row" style={{ display: "block" }}>
           <ShortcutList />
         </div>
       </Section>
 
-      <Section title="Danger zone" danger>
+      <Section title="Danger zone" desc="Cannot be undone." danger>
         <Row label="Erase everything" help={`Deletes all sites, credentials, history and the password ${here}. Export Excel first.`}>
           <button
             className="danger"
@@ -333,7 +322,7 @@ function DebugSection() {
     app.toast("Debug log cleared.");
   };
   return (
-    <Section title="Debug logs">
+    <Section title="Debug logs" desc="For finding a problem: record what happened, then save the file.">
       <Row
         label="Record debug logs"
         help={
@@ -405,7 +394,7 @@ function UpdatesSection() {
                 ? u.message
                 : "Not checked yet.";
   return (
-    <Section title="Updates">
+    <Section title="Updates" desc="Signed releases from GitHub.">
       <Row label={`Version ${pkg.version}`} help={status}>
         {u.kind === "available" ? (
           <button className="primary" onClick={() => void install()}>
@@ -436,11 +425,6 @@ function UpdatesSection() {
           />{" "}
           On
         </label>
-      </Row>
-      <Row label="Releases" help="All versions, with the installers for macOS, Windows and Linux.">
-        <span className="set-value" style={{ userSelect: "all" }}>
-          {RELEASES_URL}
-        </span>
       </Row>
     </Section>
   );
