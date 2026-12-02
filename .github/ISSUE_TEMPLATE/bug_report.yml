@@ -1,0 +1,80 @@
+name: Bug report
+description: Something does not work as described.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Remove passwords, usernames, serial numbers, IP plans and site names** from anything you paste or attach.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where
+      options:
+        - Web app (browser)
+        - Desktop app – macOS
+        - Desktop app – Windows
+        - Desktop app – Linux (AppImage)
+        - Desktop app – Linux (.deb / .rpm)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings shows it at the bottom (desktop also under Updates).
+      placeholder: "1.0.1"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: "Chrome 140 on macOS 15"
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection (if it is about a switch)
+      options:
+        - Not about a switch
+        - USB / serial console
+        - SSH
+        - Telnet
+  - type: input
+    id: switch
+    attributes:
+      label: Switch model and firmware
+      placeholder: "C1300-24T-4X, 4.1.7.24"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output, errors or screenshots
+      description: Connect → Save log gives the console text. Anonymise it first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed passwords and other private data from everything above.
+          required: true
+        - label: I searched the existing issues.
+          required: true
