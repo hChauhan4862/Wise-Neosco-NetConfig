@@ -30,3 +30,19 @@ Cisco Tool keeps a site's network in one place (VLANs, switches, ports, uplinks,
 - **History.** A version is saved before every change, showing exactly what each action changed; export or restore any version.
 - **Private by design.** No server and no account: everything is encrypted with your password and stays in the browser or on the computer.
 
+### Supported switches
+
+Cisco Catalyst 1300 (CBS-style CLI) and Catalyst 9300X (IOS-XE), including their port layouts. Other models can be added to the Models list; tell us about firmware that behaves differently with the [Switch / CLI support](https://github.com/hChauhan4862/cisco-tool/issues/new?template=switch_support.yml) form.
+
+## Get it
+
+| | Web app | Desktop app |
+|---|---|---|
+| **Get it** | [hchauhan4862.github.io/cisco-tool](https://hchauhan4862.github.io/cisco-tool/) | [Latest release](https://github.com/hChauhan4862/cisco-tool/releases/latest): macOS `.dmg` (Apple Silicon and Intel), Windows `.msi` / `.exe`, Linux `.AppImage` / `.deb` / `.rpm` |
+| **Data** | Browser storage of that browser profile (IndexedDB) | SQLite file in the app data folder |
+| **USB / serial console** | Chrome or Edge on a computer (Web Serial) | ✓ all platforms |
+| **SSH / Telnet** | Not possible in a browser | ✓ |
+| **Updates** | Always the latest version | Built in: Settings → Updates (signed) |
+
+The desktop builds are not code-signed yet. The [release notes](.github/release-notes.md) explain how to open them the first time on macOS and Windows, and the drivers and permissions the serial console needs.
+
