@@ -91,3 +91,12 @@ The script bumps the version, runs the tests, then commits, tags and pushes. The
 
 Desktop updates are signed with the key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; installed apps accept only packages that match the public key in `src-tauri/tauri.conf.json`. Keep a copy of the private key and its password somewhere safe: without them, no update can be published that existing installations accept.
 
+## Contributing
+
+Issues and pull requests are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first.
+
+## License
+
+[MIT](LICENSE) © 2026 Harendra Chauhan
+
+Cisco and Catalyst are trademarks of Cisco Systems, Inc. This project is not affiliated with or endorsed by Cisco.
