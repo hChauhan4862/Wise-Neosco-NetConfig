@@ -81,3 +81,13 @@ pnpm typecheck
 
 Built with React, TypeScript, Vite, ExcelJS, xterm.js and Tauri 2. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and checks.
 
+### Releasing
+
+```bash
+scripts/release.sh 1.2.0
+```
+
+The script bumps the version, runs the tests, then commits, tags and pushes. The tag starts the **Release (desktop)** workflow, which builds for the platforms in the repository variable `RELEASE_PLATFORMS` (default `macos,windows,linux`; `linux-arm` is also available) and publishes the release with signed update packages. Every push to `main` deploys the web app to GitHub Pages.
+
+Desktop updates are signed with the key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; installed apps accept only packages that match the public key in `src-tauri/tauri.conf.json`. Keep a copy of the private key and its password somewhere safe: without them, no update can be published that existing installations accept.
+
