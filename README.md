@@ -26,6 +26,8 @@ Cisco Tool keeps a site's network in one place (VLANs, switches, ports, uplinks,
 - **Topology** of all switches by location, with pinch / scroll zoom, a minimap, search, and PNG export.
 - **Connect** over USB / serial console (auto baud rate), SSH or Telnet, with a built-in terminal.
 - **Read, compare and apply.** Read a switch's running configuration, see it as tables, compare it with the inventory, then review the exact commands and apply only the differences and save. A switch whose model, serial number or command family does not match is never configured.
+- **Advanced actions.** From the same panel: sync the switch clock, change its login to an inventory credential (the new login is proven before an old user is deleted), or factory reset it. Both destructive actions ask for the app password; a reset leaves the switch at the factory `cisco / cisco` login.
+- **Debug logs.** Optional detailed log of pages, clicks, choices, dialogs and every console byte, with known passwords masked. Kept at 10 MB in the browser; on the desktop, 100 MB files up to 5 GB. Save it from Settings when reporting a problem.
 - **First login done for you.** A factory-new Catalyst 1300 forces a new username and password; the app sets the credential marked *Use for Reset* (checked against all Catalyst 1300 password rules).
 - **History.** A version is saved before every change, showing exactly what each action changed; export or restore any version.
 - **Private by design.** No server and no account: everything is encrypted with your password and stays in the browser or on the computer.

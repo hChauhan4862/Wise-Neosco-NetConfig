@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { Link } from "../../core/cli/link";
 import { OCEAN_HEX, useDark } from "../theme";
+import { debug } from "../../platform/debuglog";
 
 /** T3 Code Ocean terminal colours: background = canvas, cursor = accent. */
 const termTheme = (dark: boolean) => {
@@ -96,11 +97,13 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
     },
     log: () => logText.current,
     note: (text: string) => {
+      debug("note", text);
       logText.current += `\n[${new Date().toLocaleTimeString()}] ${text}\n`;
       term.current?.write(`\r\n\x1b[36m── ${text}\x1b[0m\r\n`);
     },
     focus: () => term.current?.focus(),
     clear: () => {
+      debug("console", "cleared");
       term.current?.clear();
       logText.current = "";
     },

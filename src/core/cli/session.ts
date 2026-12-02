@@ -126,6 +126,24 @@ export class CliSession {
     );
   }
 
+  /** Forget what was received so far (e.g. the login prompt a logout printed). */
+  discard() {
+    this.buf = "";
+  }
+
+  /**
+   * Serial console: log out, then log in again with `login` on the same console (to prove
+   * a login works). Throws when the switch rejects it.
+   */
+  async relogin(link: Link, login: Login): Promise<LoginResult> {
+    await CliSession.logout(link);
+    await new Promise((r) => setTimeout(r, 300));
+    this.discard();
+    const r = await this.login({ login, reset: null });
+    if (!r.verified) throw new CliError("The console did not ask for a login, so it could not be tested.", "other");
+    return r;
+  }
+
   /** Stop listening (the link stays open for the interactive terminal). */
   detach() {
     for (const o of this.offs) o();
@@ -434,6 +452,76 @@ export class CliSession {
     const version = await this.run("show version", 30_000);
     const inventory = await this.run("show inventory", 30_000).catch(() => "");
     return { running, version, inventory };
+  }
+
+  /** Run an exec command and return its output; throws when the switch rejects it. */
+  async exec(cmd: string, timeoutMs = 30_000): Promise<string> {
+    const out = await this.run(cmd, timeoutMs);
+    const err = findError(out);
+    if (err) throw new CliError(`The switch rejected “${cmd}”: ${err}`, "rejected");
+    return out;
+  }
+
+  /**
+   * Erase the configuration and restart the switch. After this the console shows the boot
+   * messages and the switch comes back with its factory login (cisco / cisco): the caller
+   * disconnects. Returns what the switch printed.
+   */
+  async factoryReset(family: "iosxe" | "c1300"): Promise<string> {
+    await this.ready();
+    let out = "";
+    // After the last confirmation the switch goes down: collect what it prints for a moment.
+    const settle = async (ms: number) => {
+      const until = Date.now() + ms;
+      while (Date.now() < until && !this.closed) await this.waitData(Math.min(250, until - Date.now()));
+      out += this.buf;
+      this.buf = "";
+    };
+    if (family === "c1300") {
+      this.buf = "";
+      await this.sendLine("reload factory-default");
+      const r = await this.readUntil(30_000, ["(y/n)"]);
+      out += r.out;
+      if (!r.q) throw new CliError(`The switch did not start the factory reset: ${findError(r.out) ?? (r.out.trim() || "no question asked")}`, "rejected");
+      await this.sendLine("Y");
+      await settle(4000);
+      return out;
+    }
+    // IOS-XE: erase the startup configuration and the VLAN database, then reload without saving.
+    this.buf = "";
+    await this.sendLine("write erase");
+    // IOS-XE asks "[confirm]" on most releases; some builds ask "[yes/no]".
+    let r = await this.readUntil(30_000, ["[confirm]", "[yes/no]"]);
+    out += r.out;
+    if (r.q === "[confirm]") await this.send("\r");
+    else if (r.q === "[yes/no]") await this.sendLine("yes");
+    if (r.q) {
+      r = await this.readUntil(180_000);
+      out += r.out;
+    }
+    const err = findError(out);
+    if (err) throw new CliError(`Erasing the configuration failed: ${err}`, "rejected");
+    // /force normally asks nothing; answer if this release still asks.
+    this.buf = "";
+    await this.sendLine("delete /force flash:vlan.dat");
+    r = await this.readUntil(30_000, ["[confirm]", "[yes/no]"]).catch(() => ({ out: "", q: null }));
+    out += r.out;
+    if (r.q === "[confirm]") await this.send("\r");
+    else if (r.q === "[yes/no]") await this.sendLine("yes");
+    if (r.q) await this.readUntil(30_000).catch(() => undefined); // may not exist: ignore
+    this.buf = "";
+    await this.sendLine("reload");
+    for (let i = 0; i < 4; i++) {
+      r = await this.readUntil(60_000, ["[yes/no]", "[confirm]"]);
+      out += r.out;
+      if (r.q === "[yes/no]") await this.sendLine("no");
+      else if (r.q === "[confirm]") {
+        await this.send("\r");
+        await settle(4000);
+        return out;
+      } else throw new CliError(`The switch did not reload: ${findError(r.out) ?? (r.out.trim() || "no confirmation asked")}`, "rejected");
+    }
+    throw new CliError("The switch kept asking questions during the reload.", "other");
   }
 
   /** End the console session so the next user must log in; true when the switch confirmed it. */

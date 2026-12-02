@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Store } from "./core/store";
 import { defaultKV, requestPersistence } from "./platform/kv";
 import { isNative } from "./platform/native";
@@ -21,6 +21,7 @@ import { useParam } from "./ui/url";
 import { DialogHost, confirmDialog } from "./ui/dialog";
 import { getActiveConnection } from "./ui/connection";
 import { CliSession } from "./core/cli/session";
+import { debug, debugEnabled, onDebugChange } from "./platform/debuglog";
 
 type Page = "inventory" | "topology" | "excel" | "connect" | "history" | "sites" | "settings";
 
@@ -53,6 +54,7 @@ export default function App() {
 
   const toast = useCallback((msg: string, kind: "ok" | "error" = "ok") => {
     const id = Date.now() + Math.random();
+    debug("toast", `${kind}: ${msg}`);
     setToasts((t) => [...t, { id, msg, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 9000 : 4000);
   }, []);
@@ -74,6 +76,7 @@ export default function App() {
   }, [kv]);
 
   const unlocked = async (s: Store) => {
+    debug("app", "unlocked");
     setStore(s);
     setLocked(false);
     const meta = await Store.meta(kv);
@@ -81,6 +84,7 @@ export default function App() {
   };
 
   const lock = useCallback(() => {
+    debug("app", "locked");
     void clearSession();
     setLocked(true);
   }, []);
@@ -193,6 +197,7 @@ function Shell({ locked }: { locked: boolean }) {
               </button>
             </div>
           )}
+          <DebugBadge onOpen={() => go("settings")} />
           <UpdateButton />
           <button className="icon-btn kbd-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
             <Icon name="keyboard" size={18} />
@@ -278,6 +283,17 @@ function focusSearch() {
   const box = [...document.querySelectorAll<HTMLInputElement>("input.search, input[type=search]")].find((i) => i.offsetParent !== null);
   box?.focus();
   box?.select();
+}
+
+/** Shown while debug logging is on, so it is never left on by accident. */
+function DebugBadge({ onOpen }: { onOpen: () => void }) {
+  const on = useSyncExternalStore(onDebugChange, debugEnabled);
+  if (!on) return null;
+  return (
+    <button className="debug-badge" onClick={onOpen} title="Debug logging is on: everything you do is recorded. Settings → Debug logs.">
+      <span className="rec-dot" aria-hidden /> Debug
+    </button>
+  );
 }
 
 /** Desktop: shown when a newer release is available. */

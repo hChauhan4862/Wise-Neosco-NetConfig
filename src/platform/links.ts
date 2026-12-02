@@ -5,6 +5,7 @@
  */
 import { BufferedEmitter, Emitter, te, type Link } from "../core/cli/link";
 import { invoke, isNative, listen } from "./native";
+import { debugLinkEvent, debugRx, debugTx } from "./debuglog";
 
 export interface PortInfo {
   /** Desktop: OS port name. Browser: index into granted ports. */
@@ -109,7 +110,10 @@ class WebSerialLink implements Link {
           for (;;) {
             const { value, done } = await this.reader.read();
             if (done) break;
-            if (value?.length) this.data.emit(value);
+            if (value?.length) {
+              debugRx(this.label, value);
+              this.data.emit(value);
+            }
           }
         } finally {
           this.reader.releaseLock();
@@ -121,6 +125,7 @@ class WebSerialLink implements Link {
     }
     if (!this.isClosed) {
       this.isClosed = true;
+      debugLinkEvent(this.label, `closed: ${reason}`);
       try {
         await this.port.close();
       } catch {
@@ -140,6 +145,7 @@ class WebSerialLink implements Link {
   /** Writes go out one after another: overlapping writes would lock each other out. */
   private queue: Promise<void> = Promise.resolve();
   write(d: Uint8Array | string): Promise<void> {
+    debugTx(this.label, d);
     const job = this.queue.then(async () => {
       const w = this.port.writable?.getWriter();
       if (!w) throw new Error("The port is closed.");
@@ -179,6 +185,7 @@ class WebSerialLink implements Link {
         await new Promise((r) => setTimeout(r, 200));
       }
     }
+    debugLinkEvent(this.label, "closed by the app");
     this.closed.emit("Closed");
   }
 }
@@ -188,6 +195,7 @@ export async function openWebSerial(portId: string, baud: number): Promise<Link>
   if (!port) throw new Error("That port is no longer available. Pick it again.");
   const link = new WebSerialLink(port, `${describeWebPort(port, Number(portId)).label} @ ${baud}`);
   await link.open(baud);
+  debugLinkEvent(link.label, "opened");
   return link;
 }
 
@@ -234,12 +242,14 @@ class NativeLink implements Link {
   ended(reason: string) {
     if (this.done) return;
     this.done = true;
+    debugLinkEvent(this.label, `closed: ${reason}`);
     links.delete(this.id);
     this.closed.emit(reason);
   }
   async write(d: Uint8Array | string) {
     if (this.done) throw new Error("The connection is closed.");
     const bytes = typeof d === "string" ? te.encode(d) : d;
+    debugTx(this.label, bytes);
     await invoke("link_write", { id: this.id, data: Array.from(bytes) });
   }
   async sendBreak() {
@@ -266,7 +276,10 @@ function ensureListening() {
     await listen<DataEvent>("link-data", (p) => {
       const d = Uint8Array.from(p.data);
       const l = links.get(p.id);
-      if (l) l.data.emit(d);
+      if (l) {
+        debugRx(l.label, d);
+        l.data.emit(d);
+      }
       else early.set(p.id, [...(early.get(p.id) ?? []), d]);
     });
     await listen<CloseEvent>("link-closed", (p) => links.get(p.id)?.ended(p.reason));
@@ -280,10 +293,20 @@ export function initNativeLinks(): void {
 
 async function openNative(kind: "serial" | "ssh" | "telnet", label: string, opener: () => Promise<number>): Promise<NativeLink> {
   await ensureListening();
-  const id = await opener();
+  let id: number;
+  try {
+    id = await opener();
+  } catch (e) {
+    debugLinkEvent(label, `open failed: ${(e as Error)?.message ?? String(e)}`);
+    throw e;
+  }
   const link = new NativeLink(kind, label, id);
   links.set(id, link);
-  for (const d of early.get(id) ?? []) link.data.emit(d);
+  debugLinkEvent(label, "opened");
+  for (const d of early.get(id) ?? []) {
+    debugRx(label, d);
+    link.data.emit(d);
+  }
   early.delete(id);
   return link;
 }

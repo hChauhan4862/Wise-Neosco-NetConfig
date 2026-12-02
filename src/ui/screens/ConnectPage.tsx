@@ -21,6 +21,7 @@ import { Terminal, type TerminalHandle } from "../components/Terminal";
 import { MOD } from "../shortcuts";
 import { DeviceConfigPanel, type DeviceInfo } from "../components/DeviceConfigPanel";
 import { sameModel } from "../../core/config/compare";
+import { debug } from "../../platform/debuglog";
 import { familyOf } from "../../core/config/intended";
 
 type Method = "serial" | "ssh" | "telnet";
@@ -66,7 +67,13 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   // Whether the app is driving the console (config panel).
   const [panelBusy, setPanelBusy] = useState(false);
   const [showPanel, setShowPanel] = useFlag("cfgpanel", true);
-  const [status, setStatus] = useState<Status>({ kind: "idle", text: "Not connected." });
+  const [status, setStatusState] = useState<Status>({ kind: "idle", text: "Not connected." });
+  const setStatus = (s: Status) => {
+    debug("status", `${s.kind}: ${s.text}`);
+    setStatusState(s);
+  };
+  // The login that worked for this connection (for "Change login"); null after a manual login.
+  const [loggedIn, setLoggedIn] = useState<Login | null>(null);
   const term = useRef<TerminalHandle>(null);
   const cleanup = useRef<(() => void)[]>([]);
 
@@ -116,18 +123,20 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     return c ? { name: String(c.name), username: String(c.username ?? ""), password: String(c.password ?? "") } : null;
   };
 
-  const disconnect = async () => {
+  /** `logout: false` when the switch is restarting anyway (after a factory reset). */
+  const disconnect = async (logout = true) => {
     for (const f of cleanup.current) f();
     cleanup.current = [];
     const l = linkRef.current;
     setLink(null);
     setInteractive(false);
+    setLoggedIn(null);
     // Forget the switch: what was read and which inventory switch it was.
     setDevice(null);
     if (getParam("sw")) setParams({ sw: null });
     if (!l) return null;
     // A serial console stays logged in after the cable is closed: log out first.
-    const loggedOut = l.kind === "serial" ? await CliSession.logout(l) : null;
+    const loggedOut = logout && l.kind === "serial" ? await CliSession.logout(l) : null;
     await l.close().catch(() => undefined);
     return loggedOut;
   };
@@ -149,6 +158,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     cleanup.current.push(
       l.onClose((reason) => {
         setInteractive(false);
+        setLoggedIn(null);
         setLink(null);
         setDevice(null);
         if (getParam("sw")) setParams({ sw: null });
@@ -175,6 +185,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
       });
       session.detach();
       setInteractive(true);
+      setLoggedIn(r.credential);
       const host = r.hostname || "the switch";
       const parts = r.changed
         ? [
@@ -237,6 +248,50 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
       term.current?.note(`New SSH host key for ${host.trim()} saved: ${r.fingerprint}`);
     }
     return r.link;
+  };
+
+  /** Prove that `login` works on the connected switch (before an old user is deleted). */
+  const testLogin = async (login: Login, s: CliSession) => {
+    const l = linkRef.current;
+    if (!l) throw new Error("Not connected.");
+    if (l.kind === "serial" || l.kind === "sim") {
+      await s.relogin(l, login);
+      return;
+    }
+    // SSH / Telnet: a second connection, closed again right away.
+    const h = host.trim();
+    if (l.kind === "ssh") {
+      const r = await openSsh(h, Number(tcpPort) || 22, login.username, login.password, app.settings.hostKeys[h] ?? null);
+      await r.link.close();
+      return;
+    }
+    const t = await openTelnet(h, Number(tcpPort) || 23);
+    const ts = new CliSession(t);
+    try {
+      const r = await ts.login({ login, reset: null });
+      if (!r.verified) throw new Error("the switch did not ask for a login");
+    } finally {
+      ts.detach();
+      await CliSession.logout(t).catch(() => false);
+      await t.close().catch(() => undefined);
+    }
+  };
+
+  const credentialChanged = (c: Login) => {
+    setLoggedIn(c);
+    setCredName(c.name);
+    setStatus({ kind: "ok", text: `The switch login is now “${c.name}” (user ${c.username}). It is also picked for the next connection.` });
+  };
+
+  const afterReset = (h: string) => {
+    // The switch comes back with the factory cisco / cisco login: pick the built-in default.
+    setCredName(String(DEFAULT_CREDENTIAL.name));
+    void disconnect(false).then(() =>
+      setStatus({
+        kind: "warn",
+        text: `${h} is resetting to factory default and restarting (a few minutes). It comes back with cisco / cisco: connect again with the “default” credential when it is up.`,
+      }),
+    );
   };
 
   /** Clear the console and its log; when connected, ask the switch for a fresh prompt. */
@@ -566,6 +621,13 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
             onDevice={setDevice}
             setBusyTerminal={setPanelBusy}
             readRequest={readRequest}
+            login={loggedIn}
+            credentials={site.tables.credentials
+              .filter((c) => c.name && c.username)
+              .map((c) => ({ name: String(c.name), username: String(c.username), password: String(c.password ?? "") }))}
+            testLogin={testLogin}
+            onCredentialChanged={credentialChanged}
+            onReset={afterReset}
             note={(t) => term.current?.note(t)}
           />
         )}

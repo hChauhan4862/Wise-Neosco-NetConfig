@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { MAX_HISTORY, Store, defaultHistoryLimit } from "../../core/store";
 import { masterPasswordProblem, WrongPassword } from "../../core/vault";
 import { isNative } from "../../platform/native";
@@ -13,6 +13,19 @@ import { ShortcutList } from "../components/Shortcuts";
 import { RELEASES_URL, autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
 import { getActiveConnection } from "../connection";
 import { confirmDialog } from "../dialog";
+import {
+  NATIVE_FILE_LIMIT,
+  clearDebugLog,
+  debugEnabled,
+  debugUsage,
+  exportDebugLog,
+  onDebugChange,
+  openDebugFolder,
+  setDebugEnabled,
+  type DebugUsage,
+} from "../../platform/debuglog";
+import { sessionHeader } from "../debugCapture";
+import { fileStamp } from "../state";
 
 const fmtBytes = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`;
@@ -145,6 +158,8 @@ export function SettingsPage() {
         </Row>
         {isNative() && <HostKeys />}
       </Section>
+
+      <DebugSection />
 
       <Section title="Keyboard shortcuts">
         <div className="set-row" style={{ display: "block" }}>
@@ -286,6 +301,83 @@ function UsageTable({ u, estimate }: { u: Usage; estimate: StorageEstimate | nul
         )}
       </tbody>
     </table>
+  );
+}
+
+function DebugSection() {
+  const app = useApp();
+  const on = useSyncExternalStore(onDebugChange, debugEnabled);
+  const [u, setU] = useState<DebugUsage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => void debugUsage().then(setU).catch(() => setU(null));
+  useEffect(() => {
+    refresh();
+    if (!on) return;
+    const t = setInterval(refresh, 3000);
+    return () => clearInterval(t);
+  }, [on]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      if (await exportDebugLog(`cisco-tool-debug_${fileStamp()}.log`)) app.toast("Debug log saved.");
+    } catch (e) {
+      app.toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const clear = async () => {
+    if (!(await confirmDialog("Delete the whole debug log?", { title: "Clear debug log", okText: "Delete", danger: true }))) return;
+    await clearDebugLog();
+    refresh();
+    app.toast("Debug log cleared.");
+  };
+  return (
+    <Section title="Debug logs">
+      <Row
+        label="Record debug logs"
+        help={
+          <>
+            Records everything: pages, clicks, choices, dialogs, messages, errors and all console traffic to and from the switch, so a problem can be replayed. Stored
+            unencrypted {isNative() ? "on this computer" : "in this browser"}; known passwords and password fields are masked. Leave it off when not needed.
+          </>
+        }
+      >
+        <label className="check">
+          <input type="checkbox" checked={on} onChange={(e) => setDebugEnabled(e.target.checked, sessionHeader())} /> On
+        </label>
+      </Row>
+      <Row
+        label="Size"
+        help={
+          isNative()
+            ? `Files of up to ${fmtBytes(NATIVE_FILE_LIMIT)}; the oldest are deleted beyond ${fmtBytes(u?.limit ?? 0)} in total.`
+            : `At most ${fmtBytes(u?.limit ?? 0)} in this browser; the oldest entries are dropped.`
+        }
+      >
+        <span className="set-value">
+          {u ? `${fmtBytes(u.bytes)} of ${fmtBytes(u.limit)}${u.files !== undefined ? ` · ${u.files} file${u.files === 1 ? "" : "s"}` : ""}` : "…"}
+        </span>
+      </Row>
+      {isNative() && u?.folder && (
+        <Row label="Folder" help="Where the log files are.">
+          <span className="set-value" style={{ userSelect: "all" }}>
+            {u.folder}
+          </span>
+        </Row>
+      )}
+      <Row label="Log file" help="Save everything recorded as one text file, to attach to a bug report. Check it for site names and addresses before sharing.">
+        <div className="actions left">
+          <button onClick={() => void save()} disabled={busy || !u?.bytes}>
+            {busy ? "Saving…" : "Save log file…"}
+          </button>
+          {isNative() && <button onClick={() => void openDebugFolder().catch((e) => app.toast(String(e), "error"))}>Open folder</button>}
+          <button className="danger" onClick={() => void clear()} disabled={!u?.bytes}>
+            Clear
+          </button>
+        </div>
+      </Row>
+    </Section>
   );
 }
 

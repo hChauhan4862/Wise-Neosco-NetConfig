@@ -3,6 +3,7 @@
  * available in every desktop webview, so the app uses its own.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { debug } from "../platform/debuglog";
 
 interface Request {
   id: number;
@@ -24,12 +25,14 @@ function open(r: Omit<Request, "id" | "resolve">): Promise<string | boolean | nu
   return new Promise((resolve) => {
     current?.resolve(current.input ? null : false);
     current = { ...r, id: ++seq, resolve };
+    debug("dialog", `${r.title}: ${r.message}`);
     emit();
   });
 }
 
 function close(v: string | boolean | null) {
   const r = current;
+  debug("dialog", `${r?.title ?? ""} → ${v === true ? "OK" : v === false || v === null ? "Cancel" : r?.input?.expect ? "typed the confirmation" : "entered text"}`);
   current = null;
   emit();
   r?.resolve(v);

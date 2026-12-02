@@ -4,8 +4,10 @@ import "@fontsource-variable/inter";
 import App from "./App";
 import { applyAppearance } from "./ui/theme";
 import { initNativeLinks } from "./platform/links";
+import { installDebugCapture } from "./ui/debugCapture";
 import "./styles.css";
 
+installDebugCapture();
 applyAppearance();
 initNativeLinks();
 

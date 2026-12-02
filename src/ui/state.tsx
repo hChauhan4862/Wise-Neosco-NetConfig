@@ -5,6 +5,7 @@ import { validate, type Issue } from "../core/validate";
 import { exportWorkbook } from "../core/excel";
 import { saveFile, XLSX_MIME } from "../platform/native";
 import { setParams, useParam } from "./url";
+import { debug, setSecrets } from "../platform/debuglog";
 
 export interface AppState {
   store: Store;
@@ -84,10 +85,16 @@ export function AppProvider({
     if (site && siteParam !== site.id) setParams({ site: site.id });
   }, [site, siteParam]);
 
+  // Debug log: mask every stored password wherever it would appear.
+  useEffect(() => {
+    setSecrets(sites.flatMap((s) => s.tables.credentials.map((c) => String(c.password ?? ""))));
+  }, [sites]);
+
   const issues = useMemo(() => (site ? validate(site.tables) : []), [site]);
 
   const saveSite = useCallback(
     async (s: Site, reason: string, opts: { backedUp?: boolean } = {}) => {
+      debug("data", `Save ${s.info.name}: ${reason}${opts.backedUp ? " (already in Excel)" : ""}`);
       let saved = await store.saveSite(s, reason);
       if (opts.backedUp) saved = await store.markExported(saved);
       setSites((list) => {

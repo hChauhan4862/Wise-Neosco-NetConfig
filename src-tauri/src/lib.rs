@@ -1,6 +1,7 @@
-//! Desktop shell: local storage (SQLite), native serial ports, SSH and Telnet.
+//! Desktop shell: local storage (SQLite), native serial ports, SSH and Telnet, debug log files.
 //! All app data arrives here already encrypted by the web layer.
 
+mod debuglog;
 mod kv;
 mod links;
 
@@ -35,6 +36,8 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(kv::Kv::open(&dir.join("data.sqlite"))?);
             app.manage(links::Links::default());
+            let logs = app.path().app_log_dir().unwrap_or_else(|_| dir.join("logs"));
+            app.manage(debuglog::DebugLog::new(logs.join("debug")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +57,11 @@ pub fn run() {
             links::link_write,
             links::link_close,
             links::link_close_all,
+            debuglog::debuglog_append,
+            debuglog::debuglog_usage,
+            debuglog::debuglog_clear,
+            debuglog::debuglog_export,
+            debuglog::debuglog_open_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

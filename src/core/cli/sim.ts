@@ -41,6 +41,11 @@ export class SimSwitch implements Link {
   /** Accounts in the startup config (what survives a reboot). */
   startupUsers: string[];
   private confirmSave = false;
+  private confirmReset = false;
+  /** Set by "clock set" / "clock timezone". */
+  clock: string | null = null;
+  timezone: string | null = null;
+  factoryResets = 0;
   /** Config mode level: "" (exec), "config", "config-if", "config-vlan". */
   private cfgMode = "";
   /** Lines received in configuration mode. */
@@ -153,6 +158,15 @@ export class SimSwitch implements Link {
       else if (/bogus/.test(c)) return this.out("\n% Invalid input detected at '^' marker." + this.promptText());
       else {
         this.applied.push(c);
+        const u = /^username (\S+) privilege 15 (?:password|secret) (\S+)$/.exec(c);
+        if (u) {
+          if (this.o.accept && !this.o.accept(u[1], u[2])) return this.out("\nPassword does not meet the complexity rules." + this.promptText());
+          this.users[u[1]] = u[2];
+        }
+        const nu = /^no username (\S+)$/.exec(c);
+        if (nu) delete this.users[nu[1]];
+        const tz = /^clock timezone (.+)$/.exec(c);
+        if (tz) this.timezone = tz[1];
         if (/^interface /.test(c)) this.cfgMode = "config-if";
         else if (c === "vlan database" || /^vlan \d+$/.test(c)) this.cfgMode = this.cfgMode === "config-vlan" ? "config-vlan" : c === "vlan database" ? "config-vlan" : "config-vlan";
         else if (/^ip dhcp pool/.test(c)) this.cfgMode = "dhcp-config";
@@ -202,7 +216,28 @@ export class SimSwitch implements Link {
       this.state = "user";
       return this.out("\n\nUser Name:");
     }
-    if (c === "show clock") return this.out("\n12:00:00 UTC Tue Dec 1 2026" + this.promptText());
+    if (this.confirmReset) {
+      this.confirmReset = false;
+      if (c.toUpperCase() !== "Y") return this.out(this.promptText());
+      // Back to the factory state: cisco / cisco and the forced change at the next login.
+      this.users = { cisco: "cisco" };
+      this.startupUsers = [];
+      this.o = { ...this.o, factory: true, running: undefined };
+      this.factoryResets++;
+      this.state = "user";
+      this.priv = false;
+      return this.out("\nResetting device to factory defaults.\n\n*****  SYSTEM RESET  *****\n");
+    }
+    if (c === "reload factory-default") {
+      this.confirmReset = true;
+      return this.out("\nThis command will reset to factory default and reload all the units in the stack.\nDo you want to continue ? (Y/N)[Y] ");
+    }
+    const cs = /^clock set (\d\d:\d\d:\d\d \d{1,2} [A-Z][a-z]{2} \d{4})$/.exec(c);
+    if (cs) {
+      this.clock = cs[1];
+      return this.out(this.promptText());
+    }
+    if (c === "show clock") return this.out(`\n${this.clock ?? "12:00:00 1 Dec 2026"} ${this.timezone ?? "UTC"}` + this.promptText());
     if (c === "") return this.out(this.promptText());
     return this.out(`\n% Unrecognized command\n${this.promptText()}`);
   }

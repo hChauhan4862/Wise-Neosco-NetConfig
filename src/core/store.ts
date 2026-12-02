@@ -66,6 +66,18 @@ export class Store {
     return new Store(kv, await Vault.unlock(meta, password));
   }
 
+  /** True when `password` is the app password (for confirming risky actions). */
+  static async checkPassword(kv: KV, password: string): Promise<boolean> {
+    const meta = await Store.meta(kv);
+    if (!meta || !password) return false;
+    try {
+      await Vault.unlock(meta, password);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Open with a kept session key; fails if it does not decrypt this data. */
   static async fromKey(kv: KV, key: CryptoKey): Promise<Store> {
     const s = new Store(kv, Vault.fromKey(key));

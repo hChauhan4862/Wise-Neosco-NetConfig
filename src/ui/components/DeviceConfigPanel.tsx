@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Link } from "../../core/cli/link";
-import { CliError, CliSession } from "../../core/cli/session";
+import { CliError, CliSession, type Login } from "../../core/cli/session";
 import { parseIdentity, parseRunningConfig } from "../../core/config/parse";
 import { configText, intendedFor, type Intended } from "../../core/config/intended";
 import { checkIdentity, compareConfig, deltaCommands, describeIf, summarize, type Diff } from "../../core/config/compare";
@@ -15,6 +15,8 @@ import { normKey, type Row } from "../../core/schema";
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
 import { setParams, useParam } from "../url";
+import { debug } from "../../platform/debuglog";
+import { DeviceActions } from "./DeviceActions";
 
 type Tab = "overview" | "vlans" | "ports" | "compare" | "intended" | "raw";
 
@@ -41,7 +43,21 @@ export function DeviceConfigPanel({
   note,
   readRequest = 0,
   onDevice,
+  login = null,
+  credentials = [],
+  testLogin,
+  onCredentialChanged,
+  onReset,
 }: {
+  /** The login used for this connection (null after a manual login). */
+  login?: Login | null;
+  /** Inventory credentials, for "Change login". */
+  credentials?: Login[];
+  /** Prove a login works (serial: log out and in again; SSH / Telnet: a second connection). */
+  testLogin: (l: Login, s: CliSession) => Promise<void>;
+  onCredentialChanged: (c: Login) => void;
+  /** The switch was reset and is restarting: disconnect without logging out. */
+  onReset: (host: string) => void;
   /** Goes up when the page wants a read (automatic read after login). */
   readRequest?: number;
   link: Link | null;
@@ -96,16 +112,21 @@ export function DeviceConfigPanel({
   );
   const chosen = diffs.filter((d) => d.kind !== "extra" ? !skip.has(d.id) : skip.has(`+${d.id}`));
 
-  const withSession = async (label: string, fn: (s: CliSession) => Promise<void>) => {
-    if (!link) return;
+  const withSession = async (label: string, fn: (s: CliSession) => Promise<void>): Promise<boolean> => {
+    if (!link) return false;
+    debug("action", label);
     setBusy(label);
     setError(null);
     setBusyTerminal(true);
     const s = new CliSession(link);
     try {
       await fn(s);
+      return true;
     } catch (e) {
-      setError(e instanceof CliError ? e.message : `Stopped: ${(e as Error).message}`);
+      const msg = e instanceof CliError ? e.message : `Stopped: ${(e as Error).message}`;
+      debug("action", `failed: ${msg}`);
+      setError(msg);
+      return false;
     } finally {
       s.detach();
       setBusyTerminal(false);
@@ -121,7 +142,7 @@ export function DeviceConfigPanel({
       setSkip(new Set());
       note(`Read the running configuration (${r.running.split("\n").length} lines)`);
     };
-    return s ? go(s) : withSession("Reading the configuration…", go);
+    return s ? go(s) : withSession("Reading the configuration…", go).then(() => undefined);
   };
 
   // Automatic read after login: once per request, as soon as the console is free.
@@ -192,9 +213,25 @@ export function DeviceConfigPanel({
             )}
           </div>
         </div>
-        <button className="primary" disabled={!canRun || !!busy} onClick={() => void readNow()} title={canRun ? "" : "Connect and log in first"}>
-          {read ? "Read again" : "Read config"}
-        </button>
+        <div className="split">
+          <button className="primary" disabled={!canRun || !!busy} onClick={() => void readNow()} title={canRun ? "" : "Connect and log in first"}>
+            {read ? "Read again" : "Read config"}
+          </button>
+          <DeviceActions
+            ready={canRun && !busy}
+            read={read}
+            login={login}
+            credentials={credentials}
+            run={withSession}
+            reread={(s) => readNow(s)}
+            setBusyText={(t) => setBusy(t)}
+            testLogin={testLogin}
+            downloadRunning={() => (read ? download(`${read.cfg.hostname ?? "switch"}_running_before_reset`, read.running) : Promise.resolve())}
+            onCredentialChanged={onCredentialChanged}
+            onReset={onReset}
+            note={note}
+          />
+        </div>
       </div>
       {busy && (
         <div className="status busy">
