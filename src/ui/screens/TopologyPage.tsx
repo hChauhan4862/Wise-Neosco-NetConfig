@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { diagramLayout, endpointId, lineOf, removeDevice, vlanMembers, type DeviceStyle, type WireSpacing } from "../../core/diagram";
+import { diagramLayout, endpointId, lineOf, removeDevice, vlanMembers, type DeviceStyle } from "../../core/diagram";
 import { DiagramInspector } from "../components/DiagramInspector";
 import { CableDialog } from "../components/CableDialog";
 import { Popover } from "../components/Popover";
@@ -23,14 +23,7 @@ const DEVICE_STYLES: { id: DeviceStyle; label: string; help: string }[] = [
   { id: "compact", label: "Compact", help: "Icon and name only: the most devices on screen" },
   { id: "detailed", label: "Detailed", help: "Name, model, IP and VLAN" },
   { id: "panel", label: "Panel", help: "Switches as their real front panel: each cable ends at its port, LEDs show cabled ports" },
-  { id: "full", label: "Panel + details", help: "Front panel with the switch details beside it" },
 ];
-const SPACINGS: { id: WireSpacing; label: string; help: string }[] = [
-  { id: "tight", label: "Tight", help: "Least room: fits more on screen" },
-  { id: "normal", label: "Normal", help: "Room between parallel cables" },
-  { id: "wide", label: "Wide", help: "Most room between devices and cables: easiest to follow, best for printing" },
-];
-
 const LEGEND_KEY = "wise-neosco-netconfig.diagram-legend";
 function useLegendOpen(): [boolean, (v: boolean) => void] {
   const [open, setOpen] = useState(() => {
@@ -94,10 +87,8 @@ export function TopologyPage() {
   const t = site.tables;
   const [size, setSize] = useState({ w: 0, h: 0 });
   // How it is drawn, and what is shown (kept in the URL, like the other pages).
-  const [viewParam, setViewParam] = useParam("dev", "detailed");
-  const device: DeviceStyle = DEVICE_STYLES.some((v) => v.id === viewParam) ? (viewParam as DeviceStyle) : "detailed";
-  const [spacingParam, setSpacing] = useParam("wires", "normal");
-  const spacing: WireSpacing = SPACINGS.some((v) => v.id === spacingParam) ? (spacingParam as WireSpacing) : "normal";
+  const [viewParam, setViewParam] = useParam("dev", "panel");
+  const device: DeviceStyle = DEVICE_STYLES.some((v) => v.id === viewParam) ? (viewParam as DeviceStyle) : "panel";
   const [legendOpen, setLegendOpen] = useLegendOpen();
   const [hiddenParam, setHidden] = useParam("hide", "");
   const hiddenKinds = useMemo(() => new Set(hiddenParam.split(",").filter(Boolean)), [hiddenParam]);
@@ -136,7 +127,7 @@ export function TopologyPage() {
         .map((n) => n.id),
     );
   }, [all, t, line, hiddenKinds, onlyConn, conn]);
-  const opts = useMemo(() => ({ device, spacing, only, emptyAreas: true }), [device, spacing, only]);
+  const opts = useMemo(() => ({ device, spacing: "wide" as const, only, emptyAreas: true }), [device, only]);
   const layout = useMemo(() => diagramLayout(t, positions, location, opts), [t, positions, location, opts]);
   const marks = useMemo(() => {
     const m = new Map<string, Mark>();
@@ -562,7 +553,6 @@ export function TopologyPage() {
       "1": () => setDevice("compact"),
       "2": () => setDevice("detailed"),
       "3": () => setDevice("panel"),
-      "4": () => setDevice("full"),
       p: () => setNoLabels(labels),
       P: () => setNoLabels(labels),
       ArrowLeft: () => animateTo({ ...v, x: v.x + step }, 140),
@@ -597,7 +587,7 @@ export function TopologyPage() {
     setPlacing(null);
   };
   const setDevice = (d: DeviceStyle) => {
-    setViewParam(d === "detailed" ? "" : d);
+    setViewParam(d === "panel" ? "" : d);
   };
   const toggleLine = (id: string) => {
     setLine(line === id ? "" : id);
@@ -706,33 +696,6 @@ export function TopologyPage() {
             ))}
           </div>
         </div>
-        <Popover label="Cables" title="Port names on cables and room between cables" active={!labels || spacing !== "normal"}>
-          {() => (
-            <div className="filter-pop">
-              <label className="check" title="Port names at both ends of every cable (P)">
-                <input type="checkbox" checked={labels} onChange={(e) => setNoLabels(!e.target.checked)} /> Port names on cables <kbd>P</kbd>
-              </label>
-              <b className="small">Spacing</b>
-              <div className="seg" role="radiogroup" aria-label="Room between cables">
-                {SPACINGS.map((v) => (
-                  <button
-                    key={v.id}
-                    role="radio"
-                    aria-checked={spacing === v.id}
-                    className={spacing === v.id ? "active" : ""}
-                    title={v.help}
-                    onClick={() => {
-                      setSpacing(v.id === "normal" ? "" : v.id);
-                    }}
-                  >
-                    {v.label}
-                  </button>
-                ))}
-              </div>
-              <span className="muted small">Wide leaves the most room between cables: easiest to follow on paper.</span>
-            </div>
-          )}
-        </Popover>
         <select
           value={location}
           onChange={(e) => {
@@ -766,9 +729,13 @@ export function TopologyPage() {
             <option key={n.id} value={String(n.sw.name)} />
           ))}
         </datalist>
-        <Popover label="Show" title="Which devices, and a VLAN to highlight" active={hiddenKinds.size > 0 || !!vlan}>
+        <Popover label="Show" title="Which devices, port names and a VLAN to highlight" active={hiddenKinds.size > 0 || !labels || !!vlan}>
           {() => (
             <div className="filter-pop">
+              <label className="check" title="Port names at both ends of every cable (P)">
+                <input type="checkbox" checked={labels} onChange={(e) => setNoLabels(!e.target.checked)} /> Port names on cables <kbd>P</kbd>
+              </label>
+              <hr />
               <b className="small">Devices</b>
               <div className="filter-actions">
                 <button type="button" className="linkish small" onClick={() => setHidden("")}>
