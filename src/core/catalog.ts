@@ -6,6 +6,7 @@
  * `sfp` (optical cage) and `poe`.
  */
 import { normKey, type Row } from "./schema";
+import { MORE_MODELS, faceOf } from "./hardware";
 
 export interface PortGroup {
   prefix: string;
@@ -103,6 +104,16 @@ export const CATALOG: Row[] = [
   c1300("C1300-8FP-2G", "gi1/0/1-8 poe; gi1/0/9-10 sfp", 120),
   c1300("C1300-8P-2G", "gi1/0/1-8 poe; gi1/0/9-10 sfp", 67),
   c1300("C1300-8T-2G", "gi1/0/1-8; gi1/0/9-10 sfp", null),
+  // Other well-known Cisco switches (front panels in the diagram, port layouts for the inventory).
+  ...MORE_MODELS.map((m) => ({
+    model: m.model,
+    kind: "Switch",
+    vendor: "Cisco",
+    ports: m.ports,
+    poeBudget: m.poe,
+    console: faceOf(m.model).console === "usbc" ? "USB-C" : "RJ45",
+    notes: m.notes,
+  })),
 ];
 
 /** Known model, ignoring licence suffixes (C9300X-24Y-E → C9300X-24Y). */

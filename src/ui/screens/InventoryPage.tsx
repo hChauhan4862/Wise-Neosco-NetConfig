@@ -5,6 +5,7 @@ import { useApp } from "../state";
 import { RowEditor } from "../components/RowEditor";
 import type { Issue } from "../../core/validate";
 import { MarkDot, MarkFilter } from "../components/MarkDot";
+import { DeviceIcon, glyphKind } from "../deviceIcons";
 import { markOf, useConnected } from "../connection";
 import { OverviewTree } from "../components/OverviewTree";
 import { useSuggestions } from "../components/suggest";
@@ -232,6 +233,10 @@ export function InventoryPage() {
                     return (
                       <td key={c.key} className={ci.length ? (ci.some((i) => i.severity === "error") ? "cell-bad" : "cell-warn") : ""} title={ci.map((i) => i.message).join("\n")}>
                         {tableTab === "switches" && c.key === "name" && <MarkDot c={conn} sw={r} />}
+                        {c.key === "name" && (tableTab === "switches" || tableTab === "endpoints") && v && (
+                          <DeviceIcon kind={glyphKind(r, tableTab === "endpoints" ? String(r.type || "Other") : undefined)} size={14} className="cell-icon" />
+                        )}
+                        {((tableTab === "endpoints" && c.key === "type") || (tableTab === "models" && c.key === "kind")) && v && <DeviceIcon kind={v} size={14} className="cell-icon" />}
                         {c.type === "password" && v && !showPw ? "••••••" : v}
                         {c.key === "reset" && r.reset === true && " ★"}
                       </td>

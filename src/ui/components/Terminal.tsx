@@ -206,5 +206,11 @@ export const Terminal = forwardRef<TerminalHandle, { link: Link | null; interact
     },
   }));
 
-  return <div className="term-box" ref={el} onClick={() => term.current?.focus()} />;
+  // The console sits in an inner box without border or padding: the fit addon sizes the rows
+  // to that box exactly, and the outer padding leaves room below the last line.
+  return (
+    <div className="term-box" onClick={() => term.current?.focus()}>
+      <div className="term-inner" ref={el} />
+    </div>
+  );
 });

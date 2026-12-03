@@ -46,6 +46,9 @@ interface StoredVersion {
 
 let lastSnapshotAt = 0;
 
+/** Sites whose History was tidied (see `tidy`). */
+const HISTORY_FORMAT = 3;
+
 export class Store {
   constructor(
     readonly kv: KV,
@@ -152,7 +155,9 @@ export class Store {
     if (prev && sameData(prev, site)) return prev;
     const parent = prev ? await this.ensureHead(prev) : null;
     const head = await this.addVersion(site, actionText(reason), parent);
-    const next: Site = { ...site, head, redo: [], updatedAt: opts.touch === false ? site.updatedAt : Date.now() };
+    // The Excel reminder follows the data only: moving devices in the diagram is not a reason to export.
+    const touch = opts.touch !== false && (!prev || !sameTables(prev, site));
+    const next: Site = { ...site, head, redo: [], historyFormat: HISTORY_FORMAT, updatedAt: touch ? Date.now() : (prev?.updatedAt ?? site.updatedAt) };
     await this.write(next);
     await this.prune(site.id);
     return next;
@@ -203,7 +208,7 @@ export class Store {
    * the data BEFORE each action; it is turned into a chain of versions once.
    */
   private async ensureHead(site: Site): Promise<string> {
-    if (site.head && (await this.kv.get(site.head))) return site.head;
+    if (site.head && (await this.kv.get(site.head))) return site.historyFormat === HISTORY_FORMAT ? site.head : this.tidy(site, site.head);
     const keys = (await this.kv.keys(`hist:${site.id}:`)).sort();
     const old: { key: string; at: number; reason: string; site: Site }[] = [];
     for (const key of keys) {
@@ -222,8 +227,52 @@ export class Store {
       parent = old[i].key;
     }
     const head = await this.addVersion(site, old.length ? actionText(old[old.length - 1].reason) : "Starting point", parent);
-    await this.write({ ...site, head, redo: [] });
-    return head;
+    return this.tidy(site, head);
+  }
+
+  /**
+   * A build before 1.0.1 saved each undo and redo as a version of its own ("Undo", "Redo").
+   * They are not changes: remove them once, joining each version to the nearest real change
+   * before it. The current version moves to the real version with the same data.
+   */
+  private async tidy(site: Site, head: string): Promise<string> {
+    const keys = (await this.kv.keys(`hist:${site.id}:`)).sort();
+    const all = new Map<string, Snapshot>();
+    for (const k of keys) {
+      const v = await this.version(k);
+      if (v) all.set(k, v);
+    }
+    const bad = new Set([...all.values()].filter((v) => /^(undo|redo)\b/i.test(v.reason)).map((v) => v.key));
+    let newHead = head;
+    let redo = site.redo ?? [];
+    if (bad.size) {
+      const renamed = new Map<string, string>();
+      if (bad.has(head)) {
+        const cur = all.get(head)!;
+        const twin = [...all.values()].reverse().find((v) => !bad.has(v.key) && sameData(v.site, cur.site));
+        if (twin) newHead = twin.key;
+        else {
+          bad.delete(head);
+          renamed.set(head, "Changes kept from undo and redo");
+        }
+        redo = [];
+      }
+      const up = (k: string | null): string | null => {
+        while (k && bad.has(k)) k = all.get(k)?.parent ?? null;
+        return k;
+      };
+      for (const v of all.values()) {
+        if (bad.has(v.key)) continue;
+        const parent = up(v.parent);
+        if (parent === v.parent && !renamed.has(v.key)) continue;
+        const stored: StoredVersion = { v: 2, at: v.at, reason: renamed.get(v.key) ?? v.reason, parent, site: dataOf(v.site) };
+        await this.kv.set(v.key, await this.vault.encrypt(stored));
+      }
+      for (const k of bad) await this.kv.del(k);
+      redo = redo.filter((k) => !bad.has(k));
+    }
+    await this.write({ ...site, head: newHead, redo, historyFormat: HISTORY_FORMAT });
+    return newHead;
   }
 
   /** All kept versions of a site, newest first. */
@@ -294,7 +343,7 @@ export class Store {
 
   private async moveTo(cur: Site, to: Snapshot, redo: string[]): Promise<Site> {
     const { info, tables, diagramPositions } = to.site;
-    const site: Site = { ...cur, info, tables, diagramPositions, head: to.key, redo, updatedAt: Date.now() };
+    const site: Site = { ...cur, info, tables, diagramPositions, head: to.key, redo, updatedAt: sameTables(cur, to.site) ? cur.updatedAt : Date.now() };
     await this.write(site);
     return site;
   }
@@ -309,7 +358,7 @@ export class Store {
     const old = await this.kv.keys(`hist:${siteId}:`);
     const head = await this.addVersion(cur, "History cleanup", null);
     for (const k of old) await this.kv.del(k);
-    const site = { ...cur, head, redo: [] };
+    const site = { ...cur, head, redo: [], historyFormat: HISTORY_FORMAT };
     await this.write(site);
     return site;
   }
@@ -340,18 +389,25 @@ export class Store {
 
 /** The parts of a site that History versions (not its bookkeeping: times, current version). */
 function dataOf(s: Site): Site {
-  const { head: _h, redo: _r, ...rest } = s;
+  const { head: _h, redo: _r, historyFormat: _f, ...rest } = s;
   void _h;
   void _r;
+  void _f;
   return rest;
 }
 
+/** Same rows and site details (what goes into the Excel file). */
+export function sameTables(a: Site, b: Site): boolean {
+  return JSON.stringify(a.tables) === JSON.stringify(b.tables) && JSON.stringify(a.info) === JSON.stringify(b.info);
+}
+
+/** Same diagram layout (where devices were dragged to). */
+export function sameLayout(a: Site, b: Site): boolean {
+  return JSON.stringify(a.diagramPositions ?? {}) === JSON.stringify(b.diagramPositions ?? {});
+}
+
 function sameData(a: Site, b: Site): boolean {
-  return (
-    JSON.stringify(a.diagramPositions ?? {}) === JSON.stringify(b.diagramPositions ?? {}) &&
-    JSON.stringify(a.tables) === JSON.stringify(b.tables) &&
-    JSON.stringify(a.info) === JSON.stringify(b.info)
-  );
+  return sameLayout(a, b) && sameTables(a, b);
 }
 
 /** Callers describe a change as "Before editing …"; History shows the action itself. */

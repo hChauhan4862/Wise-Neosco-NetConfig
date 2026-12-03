@@ -1383,8 +1383,20 @@ ins {
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 8px;
+  padding: 8px 4px 14px 8px;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* xterm fits its rows to this box; nothing is cut at the bottom. */
+.term-inner {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.term-inner .xterm {
+  height: 100%;
 }
 
 /* configuration panel (right) */
@@ -1715,6 +1727,8 @@ ins {
 /* ---------------------------------------------------------------- topology */
 .topo-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   height: calc(100vh - 200px);
   min-height: 320px;
   border: 1px solid var(--line);
@@ -2004,26 +2018,52 @@ ins {
   font-weight: 600;
   padding-top: 4px;
 }
+/* Keyboard shortcuts: groups in columns, the list scrolls inside the dialog. */
+.shortcuts-dialog {
+  width: min(1100px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+.shortcuts-dialog h3 {
+  margin-top: 0;
+}
+.shortcuts-scroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
 .shortcuts {
-  width: 100%;
-  border-collapse: collapse;
+  columns: 3 300px;
+  column-gap: 28px;
   font-size: 13px;
 }
-.shortcuts td {
-  padding: 4px 0;
-  vertical-align: top;
+.shortcuts section {
+  break-inside: avoid;
+  margin-bottom: 14px;
 }
-.shortcuts td:first-child {
-  white-space: nowrap;
-  padding-right: 16px;
-}
-.shortcuts th {
-  text-align: left;
+.shortcuts h4 {
   font-size: var(--text-2xs);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
-  padding: 10px 0 2px;
+  margin: 0 0 4px;
+}
+.shortcuts dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+}
+.shortcuts dt {
+  white-space: nowrap;
+}
+.shortcuts dd {
+  margin: 0;
+  color: var(--text-2, inherit);
 }
 .cap {
   font-size: var(--text-xs);
@@ -2607,4 +2647,251 @@ button.is-on {
 }
 .update-notes p {
   margin: 4px 0;
+}
+
+/* History: what a version changed (data / diagram layout) */
+.hist-kinds {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.hist-kind {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.hist-kind.data {
+  color: #1d8f4e;
+  background: color-mix(in srgb, #1d8f4e 14%, transparent);
+}
+.hist-kind.layout {
+  color: var(--accent, #2672af);
+  background: color-mix(in srgb, var(--accent, #2672af) 14%, transparent);
+}
+
+/* Diagram: the drawing area (overlays sit inside it) and the legend strip under it */
+.topo-view {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.topo-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  max-height: 34%;
+  overflow: auto;
+}
+.topo-legend.closed {
+  padding-block: 2px;
+}
+.topo-legend-toggle {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  font-weight: 600;
+  color: var(--muted);
+  min-height: 0;
+}
+.topo-legend-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+.topo-legend-group > b {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.topo-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.topo-legend-item svg {
+  border-radius: 3px;
+  flex: none;
+}
+.seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.seg-label {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.dev-icon {
+  flex: none;
+  vertical-align: -3px;
+  color: var(--accent);
+}
+
+/* Diagram: details panel of the selected device */
+.insp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.insp h4 {
+  margin: 4px 0 0;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.insp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.insp-head .dev-icon {
+  margin-top: 2px;
+}
+.insp-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.insp-title h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.icon-btn {
+  min-width: 0;
+  padding: 4px;
+  line-height: 0;
+}
+.insp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: var(--text-sm, 13px);
+}
+.insp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.insp-action {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  padding: 5px 6px 3px;
+  line-height: 1;
+}
+.insp-action kbd {
+  font-size: 9.5px;
+  padding: 0 3px;
+  min-width: 0;
+}
+.insp-action[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+}
+.insp-action.danger {
+  color: var(--danger, #c62828);
+}
+.insp-ports {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 8px);
+}
+.insp-port {
+  display: grid;
+  grid-template-columns: 8px 78px 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  padding: 3px 8px;
+  min-height: 0;
+  font-size: var(--text-xs);
+}
+.insp-port:last-child {
+  border-bottom: 0;
+}
+.insp-port.picked {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.insp-port .led {
+  width: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: #4a545e;
+}
+.insp-port .led.on {
+  background: #3ddc84;
+}
+.insp-port .led.shut {
+  background: #f5a524;
+}
+.insp-to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vlan-chip {
+  display: inline-block;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+.vlan-chip.trunk {
+  color: var(--text);
+  border-color: var(--muted);
+  font-weight: 600;
+}
+.insp-port-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.insp-port-detail p {
+  margin: 0;
+}
+.insp-port-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: flex-end;
+}
+.insp-port-edit label {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-xs);
+  gap: 2px;
+}
+.insp-hint {
+  margin: 0;
+}
+
+.cell-icon {
+  margin-right: 5px;
 }

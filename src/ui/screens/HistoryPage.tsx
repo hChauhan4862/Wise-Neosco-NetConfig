@@ -5,6 +5,8 @@ import { MOD, isMac } from "../shortcuts";
 import { diffTables, totals, type TableDiff } from "../../core/diff";
 import { SITE_FIELDS, TABLE, cellText, type Row, type Site } from "../../core/schema";
 import { useApp } from "../state";
+import { Icon } from "../components/Icon";
+import { sameTables } from "../../core/store";
 import { confirmDialog } from "../dialog";
 
 /** One line per changed cell / row, for the details list. */
@@ -31,6 +33,32 @@ function describe(before: Site, after: Site): { lines: string[]; diffs: TableDif
     }
   }
   return { lines, diffs };
+}
+
+/** Devices whose place in the diagram differs between two versions. */
+function moved(before: Site, after: Site): number {
+  const a = before.diagramPositions ?? {},
+    b = after.diagramPositions ?? {};
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).length;
+}
+
+/** What a version changed: the data (in the Excel file), the diagram layout, or both. */
+function KindIcons({ data, layout }: { data: boolean; layout: boolean }) {
+  if (!data && !layout) return null;
+  return (
+    <span className="hist-kinds">
+      {data && (
+        <span className="hist-kind data" title="Inventory data changed: export Excel to keep a copy">
+          <Icon name="sheet" size={13} />
+        </span>
+      )}
+      {layout && (
+        <span className="hist-kind layout" title="Diagram layout changed (where devices are drawn): not in the Excel rows">
+          <Icon name="network" size={13} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 const LANE = 14;
@@ -93,7 +121,9 @@ export function HistoryPage() {
       const parent = v.parent ? byKey.get(v.parent) : undefined;
       const { lines, diffs } = parent ? describe(parent.site, v.site) : { lines: [], diffs: [] };
       const kind: "current" | "undone" | "branch" | "main" = v.key === head ? "current" : undone.has(v.key) ? "undone" : main.has(v.key) ? "main" : "branch";
-      return { row, v, parent, lines, t: totals(diffs), kind };
+      const data = parent ? !sameTables(parent.site, v.site) : false;
+      const layout = parent ? moved(parent.site, v.site) : 0;
+      return { row, v, parent, lines, t: totals(diffs), kind, data, layout };
     });
   }, [list, site.head, site.redo]);
   const width = laneX(Math.max(0, ...rows.map((r) => Math.max(r.row.lane, ...r.row.through, ...r.row.from)))) + 10;
@@ -128,7 +158,7 @@ export function HistoryPage() {
     <section className="page fill">
       <header className="page-head">
         <p className="muted">
-          Every change is kept as a version. Undo ({MOD} Z) and Redo step along the line; Restore jumps to any version. Nothing is lost: a change made after an undo or a restore
+          Every change is kept as a version: <Icon name="sheet" size={12} /> inventory data (goes into the Excel file), <Icon name="network" size={12} /> diagram layout. Undo ({MOD} Z) and Redo step along the line; Restore jumps to any version. Nothing is lost: a change made after an undo or a restore
           starts a new branch, and the other one stays here. The newest {app.settings.historyLimit} versions of {site.info.name} are kept (Settings).
         </p>
       </header>
@@ -143,12 +173,13 @@ export function HistoryPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ row, v, parent, lines, t, kind }) => (
+            {rows.map(({ row, v, parent, lines, t, kind, data, layout }) => (
               <tr key={v.key} className={`hist-${kind}`}>
                 <td className="hist-version">
                   <Graph row={row} width={width} kind={kind} />
                   <div className="hist-what">
                     <span className="hist-reason">
+                      <KindIcons data={data} layout={layout > 0} />
                       {v.reason}
                       {label[kind] && (
                         <span className={`hist-tag ${kind}`} title={tip[kind]}>
@@ -163,9 +194,10 @@ export function HistoryPage() {
                   {!parent ? (
                     <span className="muted small">{v.reason === "History cleanup" ? "History was cleared; this is the data at that time." : "Oldest kept version."}</span>
                   ) : lines.length === 0 ? (
-                    <span className="muted small">Diagram layout changed</span>
+                    <span className="muted small">{layout ? `Diagram: ${layout} device${layout === 1 ? "" : "s"} moved` : "No change"}</span>
                   ) : (
                     <>
+                      {layout > 0 && <span className="muted small">Diagram: {layout} moved · </span>}
                       <span className="hist-changes">
                         {t.new > 0 && <span className="chip new">+{t.new} added</span>}
                         {t.changed > 0 && <span className="chip changed">~{t.changed} changed</span>}

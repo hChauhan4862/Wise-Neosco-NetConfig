@@ -23,7 +23,7 @@ Wise Neosco NetConfig keeps a site's network in one place (VLANs, switches, port
 
 - **Inventory** with checks as you type: duplicate or out-of-subnet IPs, overlapping subnets, unknown VLANs, ports a model does not have, fiber on a copper port, PoE budget, peer links that do not match on both ends, and more.
 - **Excel in and out.** Export one formatted workbook with drop-downs and a Read Me sheet; edit it in Excel; import it back and review every new (green), changed (amber) and removed (red) row before anything is saved.
-- **Diagram** of switches and endpoints by location. Trace cables to model-specific ports, edit devices and connections, save a layout, and export the complete drawing to PNG or Excel.
+- **Diagram** of switches and endpoints by location. Devices drawn compact, detailed, as their real front panel (Catalyst 9000, 2960-X, 1000, 1200/1300, Business 250/350) or panel + details; cables end at their port, with link LEDs and VLAN colours. Edit mode adds, moves, cables and deletes devices (moves are saved as one History version). Export PNG, PDF or Excel.
 - **Connect** over USB / serial console (auto baud rate), SSH or Telnet, with a built-in terminal.
 - **Read, compare and apply.** Read a switch's running configuration, see it as tables, compare it with the inventory, then review the exact commands and apply only the differences and save. A switch whose model, serial number or command family does not match is never configured.
 - **Advanced actions.** From the same panel: sync the switch clock, change its login to an inventory credential (the new login is proven before an old user is deleted), or factory reset it. Both destructive actions ask for the app password; a reset leaves the switch at the factory `cisco / cisco` login.

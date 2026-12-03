@@ -5,10 +5,10 @@ import type { DiagramPositions, Tables } from "../core/schema";
 import { TopologySvg } from "./components/TopologySvg";
 
 /** The diagram as SVG markup (Excel picture, PNG and PDF export), with port names on every link. */
-export function topologySvg(t: Tables, title: string, positions?: DiagramPositions, opts: DiagramOptions & { location?: string } = {}): string | null {
+export function topologySvg(t: Tables, title: string, positions?: DiagramPositions, opts: DiagramOptions & { location?: string; labels?: boolean } = {}): string | null {
   const layout = diagramLayout(t, positions, opts.location ?? "", opts);
   if (!layout.nodes.length) return null;
-  return renderToStaticMarkup(createElement(TopologySvg, { layout, title, labels: true, view: opts.view }));
+  return renderToStaticMarkup(createElement(TopologySvg, { layout, title, labels: opts.labels ?? true, device: opts.device }));
 }
 
 /** SVG markup → a vector PDF, one page the size of the drawing (browser only). */

@@ -268,6 +268,8 @@ export interface Site {
   /** History: the current version, and the versions redo steps forward to (next first). */
   head?: string;
   redo?: string[];
+  /** Bookkeeping of the History format (see Store). */
+  historyFormat?: number;
 }
 
 export function emptyTables(): Tables {

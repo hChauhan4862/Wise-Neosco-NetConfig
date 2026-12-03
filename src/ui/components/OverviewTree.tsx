@@ -5,6 +5,7 @@ import type { Issue } from "../../core/validate";
 import { vlanNames } from "./suggest";
 import { setParams, useFlag, useParam } from "../url";
 import { MarkDot, MarkFilter } from "./MarkDot";
+import { DeviceIcon, glyphKind } from "../deviceIcons";
 import { markOf, useConnected } from "../connection";
 import { useApp } from "../state";
 
@@ -107,6 +108,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         [
           <b>
             <MarkDot c={conn} sw={s.sw} />
+            <DeviceIcon kind={glyphKind(s.sw)} size={14} className="cell-icon" />
             {String(s.sw.name)}
           </b>,
           String(s.sw.role ?? "Switch"),
@@ -160,7 +162,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         );
         if (p.endpoints.length && isOpen(pk))
           for (const e of p.endpoints)
-            line(`E:${e.name}`, 3, [String(e.name), String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "DHCP")}</code>, String(e.notes ?? ""), badge("endpoints", e)], {
+            line(`E:${e.name}`, 3, [<span><DeviceIcon kind={glyphKind(e, String(e.type || "Other"))} size={14} className="cell-icon" />{String(e.name)}</span>, String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "DHCP")}</code>, String(e.notes ?? ""), badge("endpoints", e)], {
               kind: "dev",
               onClick: () => onEdit("endpoints", e),
             });
@@ -170,7 +172,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
           line(
             `E:${e.name}`,
             2,
-            [String(e.name), String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "")}</code>, <span className="muted">port {String(e.port ?? "?")} is not in Ports</span>, badge("endpoints", e)],
+            [<span><DeviceIcon kind={glyphKind(e, String(e.type || "Other"))} size={14} className="cell-icon" />{String(e.name)}</span>, String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "")}</code>, <span className="muted">port {String(e.port ?? "?")} is not in Ports</span>, badge("endpoints", e)],
             { kind: "dev", onClick: () => onEdit("endpoints", e) },
           );
     }
@@ -178,7 +180,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
       line(
         `E:${e.name}`,
         1,
-        [String(e.name), String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "")}</code>, <span className="muted">{e.switch ? `switch ${e.switch} not found` : "not connected to a switch"}</span>, badge("endpoints", e)],
+        [<span><DeviceIcon kind={glyphKind(e, String(e.type || "Other"))} size={14} className="cell-icon" />{String(e.name)}</span>, String(e.type ?? ""), "", vlanText(e.vlan), <code>{String(e.ip ?? "")}</code>, <span className="muted">{e.switch ? `switch ${e.switch} not found` : "not connected to a switch"}</span>, badge("endpoints", e)],
         { kind: "dev", onClick: () => onEdit("endpoints", e) },
       );
   };

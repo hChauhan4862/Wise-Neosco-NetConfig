@@ -9,9 +9,11 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   return (
     <div className="modal-back dialog-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="card dialog" role="dialog" aria-label="Keyboard shortcuts">
+      <div className="card dialog shortcuts-dialog" role="dialog" aria-label="Keyboard shortcuts">
         <h3>Keyboard shortcuts</h3>
-        <ShortcutList />
+        <div className="shortcuts-scroll">
+          <ShortcutList />
+        </div>
         <div className="actions">
           <button className="primary" onClick={onClose} autoFocus>
             Close
@@ -22,24 +24,29 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+export function Keys({ keys }: { keys: string[] }) {
+  return <>{keys.map((k, n) => (k === "…" ? <span key={n}> … </span> : <kbd key={n}>{k}</kbd>)).reduce<ReactNode[]>((a, x, n) => (n ? [...a, " ", x] : [x]), [])}</>;
+}
+
+/** Every shortcut, one block per group; the blocks flow into columns as wide as the dialog allows. */
 export function ShortcutList() {
   return (
-    <table className="shortcuts">
+    <div className="shortcuts">
       {SHORTCUTS.map((g) => (
-        <tbody key={g.group}>
-          <tr>
-            <th colSpan={2}>{g.group}</th>
-          </tr>
-          {g.items.map((i) => (
-            <tr key={i.what + i.keys.join()}>
-              <td>
-                {i.keys.map((k, n) => (k === "…" ? <span key={n}> … </span> : <kbd key={n}>{k}</kbd>)).reduce<ReactNode[]>((a, x, n) => (n ? [...a, " ", x] : [x]), [])}
-              </td>
-              <td>{i.what}</td>
-            </tr>
-          ))}
-        </tbody>
+        <section key={g.group}>
+          <h4>{g.group}</h4>
+          <dl>
+            {g.items.map((i) => (
+              <div key={i.what + i.keys.join()} style={{ display: "contents" }}>
+                <dt>
+                  <Keys keys={i.keys} />
+                </dt>
+                <dd>{i.what}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       ))}
-    </table>
+    </div>
   );
 }

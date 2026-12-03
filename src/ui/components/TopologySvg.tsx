@@ -1,8 +1,9 @@
-/** The topology drawing (plain SVG with fixed colours, so it also exports as a picture). */
-import { PORT_H, PORT_W, samePort, type DiagramView } from "../../core/diagram";
+/** The topology drawing (plain SVG with fixed colours, so it also exports as a picture and PDF). */
+import { PORT_H, PORT_W, EAR_W, DETAILS_W, samePort, type DeviceStyle, type Panel } from "../../core/diagram";
 import type { Mark } from "../connection";
-import { memo } from "react";
-import { NODE_H, NODE_W, rootColor, type Layout } from "../../core/topoLayout";
+import { memo, type ReactNode } from "react";
+import { NODE_H, NODE_W, rootColor, type Layout, type LNode } from "../../core/topoLayout";
+import { DEVICE_GLYPHS, glyphKind, vlanColor } from "../deviceIcons";
 
 export const ROLE_COLOR: Record<string, string> = {
   "Core L3": "#c62828",
@@ -10,23 +11,6 @@ export const ROLE_COLOR: Record<string, string> = {
   Access: "#1565c0",
   Field: "#2e7d32",
   Other: "#546e7a",
-};
-// Compact silhouettes in a common 24-unit view box, also embedded in exported SVG.
-const glyphs: Record<string, string> = {
-  Switch: "M2 7h20v10H2z M5 11v2m4-2v2m4-2v2m4-2v2",
-  "Unmanaged Switch": "M2 8h20v8H2z M5 11v2m4-2v2m4-2v2",
-  Camera: "M3 7h12v10H3z M15 10l6-3v10l-6-3z",
-  "IP Phone": "M5 3l4 1 1 5-3 1q2 5 7 7l2-3 5 2-1 5Q6 21 3 7z",
-  "Wi-Fi AP": "M2 9q10-10 20 0 M5 13q7-7 14 0 M8 17q4-4 8 0 M12 20h.01",
-  PC: "M2 4h20v13H2z M12 17v4m-5 0h10",
-  Server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h2m-2 11h2",
-  NVR: "M2 7h20v11H2z M5 11h8m3 3h2",
-  Printer: "M6 7V2h12v5 M5 17H2V8h20v9h-3 M6 14h12v8H6z",
-  "Access Reader": "M6 2h12v20H6z M9 6h6m-6 4h6m-6 5h2",
-  UPS: "M5 3h14v18H5z M13 6l-4 6h5l-3 6",
-  Firewall: "M2 5h20v14H2z M2 12h20 M8 5v7m8-7v7m-4 0v7",
-  Router: "M2 10h20v9H2z M5 10V3m14 7V3 M6 15h3",
-  Other: "M4 4h16v16H4z M8 12h8",
 };
 
 /** Drawing colours (Ocean theme). The picture export always uses light. */
@@ -44,6 +28,7 @@ export interface TopoPalette {
   sub2: string;
   halo: string;
   neutral: string;
+  ip: string;
 }
 export const TOPO_LIGHT: TopoPalette = {
   paper: "#ffffff",
@@ -59,6 +44,7 @@ export const TOPO_LIGHT: TopoPalette = {
   sub2: "#4f4752",
   halo: "#ffffff",
   neutral: "#746c75",
+  ip: "#9a5b00",
 };
 export const TOPO_DARK: TopoPalette = {
   paper: "#17212b",
@@ -74,14 +60,349 @@ export const TOPO_DARK: TopoPalette = {
   sub2: "#b9bcc4",
   halo: "#17212b",
   neutral: "#8d8f97",
+  ip: "#e8a33d",
 };
 
 export const PAD = 40;
-const LEGEND_H = 34;
+const MONO = "ui-monospace, Menlo, Consolas, monospace";
 
-const MARK_COLOR: Record<Mark, string> = { connected: "#22a55b", chosen: "#4b5563", same: "#9aa3ae" };
-/** Front panels look like the hardware: dark metal, black sockets, green link LEDs. */
-const PANEL = { body: "#2f3944", head: "#3c4855", text: "#ffffff", sub: "#b8c2cc", socket: "#11161c", socketLine: "#5f6c7a", cage: "#1a2129", cageLine: "#a7b3bf", ledOn: "#3ddc84", ledOff: "#46525e" };
+export const MARK_COLOR: Record<Mark, string> = { connected: "#22a55b", chosen: "#4b5563", same: "#9aa3ae" };
+export const MARK_TEXT: Record<Mark, string> = { connected: "Connected device", chosen: "Chosen in Connect", same: "Same model as the connected device" };
+/** Front-panel parts: sockets, SFP cages, LEDs. */
+export const HW = {
+  socket: "#0d1115",
+  socketLine: "#5b6570",
+  plug: "#a9bccd",
+  cage: "#7c8792",
+  cageLine: "#aeb8c2",
+  slot: "#151a1f",
+  module: "#d3d9df",
+  pins: "#b8963e",
+  ledOn: "#3ddc84",
+  ledShut: "#f5a524",
+  ledOff: "#4a545e",
+  console: "#4aa3df",
+  poe: "#f5a524",
+  trunk: "#e9eef3",
+};
+
+// ------------------------------------------------------------------ legend
+
+export type LegendItem =
+  | { type: "line"; label: string; color: string; dash?: string }
+  | { type: "led"; label: string; color: string }
+  | { type: "frame"; label: string; color: string; trunk?: boolean }
+  | { type: "poe"; label: string }
+  | { type: "icon"; label: string; glyph: string }
+  | { type: "mark"; label: string; color: string };
+
+const COPPER_DASH = "7 4";
+
+/** What the drawing uses, for the legend under it (app) and in exported pictures. */
+export function legendItems(layout: Layout, device: DeviceStyle, marks?: ReadonlyMap<string, Mark>): { title: string; items: LegendItem[] }[] {
+  const groups: { title: string; items: LegendItem[] }[] = [];
+  const lines: LegendItem[] = layout.roots.map((r) => ({ type: "line", label: `${String(layout.nodes.find((n) => n.id === r)?.sw.name ?? r)} links`, color: rootColor(layout, r) }));
+  if (layout.edges.some((e) => !e.root)) lines.push({ type: "line", label: "core to core", color: rootColor(layout, null) });
+  lines.push({ type: "line", label: "fiber / SFP", color: "#7a8794" }, { type: "line", label: "copper", color: "#7a8794", dash: COPPER_DASH });
+  groups.push({ title: "Cables", items: lines });
+  if (device === "panel" || device === "full") {
+    const vlans = [...new Set(layout.nodes.flatMap((n) => n.ports ?? []).map((p) => p.vlan).filter((v): v is number => !!v))].sort((a, b) => a - b);
+    groups.push({
+      title: "Ports",
+      items: [
+        { type: "led", label: "link (cabled)", color: HW.ledOn },
+        { type: "led", label: "no cable", color: HW.ledOff },
+        { type: "led", label: "shut down", color: HW.ledShut },
+        { type: "frame", label: "trunk", color: HW.trunk, trunk: true },
+        { type: "poe", label: "PoE ports" },
+        ...vlans.slice(0, 14).map((v): LegendItem => ({ type: "frame", label: `VLAN ${v}`, color: vlanColor(v)! })),
+      ],
+    });
+  }
+  const kinds = [...new Set(layout.nodes.map((n) => glyphKind(n.sw, n.kind)))];
+  groups.push({ title: "Devices", items: kinds.map((k) => ({ type: "icon", label: k, glyph: k })) });
+  if (marks?.size) groups.push({ title: "Connected", items: (["connected", "chosen", "same"] as const).map((m) => ({ type: "mark", label: MARK_TEXT[m], color: MARK_COLOR[m] })) });
+  return groups;
+}
+
+/** The swatch of one legend item, 26 × 14, for SVG and the HTML legend. */
+export function LegendSwatch({ item, color = "#7a8794" }: { item: LegendItem; color?: string }): ReactNode {
+  switch (item.type) {
+    case "line":
+      return <line x1={1} y1={7} x2={25} y2={7} stroke={item.color} strokeWidth={3} strokeDasharray={item.dash} />;
+    case "led":
+      return <rect x={9} y={5.5} width={8} height={3} rx={1} fill={item.color} />;
+    case "frame":
+      return <rect x={6} y={1.5} width={14} height={11} rx={1.5} fill={HW.socket} stroke={item.color} strokeWidth={1.6} />;
+    case "poe":
+      return <line x1={2} y1={7} x2={24} y2={7} stroke={HW.poe} strokeWidth={2} />;
+    case "mark":
+      return <circle cx={13} cy={7} r={5} fill={item.color} />;
+    case "icon":
+      return (
+        <path
+          transform="translate(6,0) scale(.58)"
+          d={DEVICE_GLYPHS[item.glyph] ?? DEVICE_GLYPHS.Other}
+          stroke={color}
+          fill="none"
+          strokeWidth={2.4}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      );
+  }
+}
+
+const ITEM_W = 168;
+const ROW_H = 20;
+
+/** Legend rows inside the SVG (exports): one line per group, wrapped to the width. */
+function legendRows(groups: ReturnType<typeof legendItems>, width: number) {
+  const per = Math.max(1, Math.floor((width - 90) / ITEM_W));
+  return groups.map((g) => ({ ...g, rows: Math.ceil(g.items.length / per), per }));
+}
+export function legendHeight(layout: Layout, device: DeviceStyle, marks: ReadonlyMap<string, Mark> | undefined, width: number): number {
+  return legendRows(legendItems(layout, device, marks), width).reduce((h, g) => h + g.rows * ROW_H, 0) + 18;
+}
+
+// ------------------------------------------------------------------ devices
+
+function Glyph({ kind, x, y, size, color }: { kind: string; x: number; y: number; size: number; color: string }) {
+  return (
+    <path
+      transform={`translate(${x},${y}) scale(${size / 24})`}
+      d={DEVICE_GLYPHS[kind] ?? DEVICE_GLYPHS.Other}
+      stroke={color}
+      fill="none"
+      strokeWidth={2.2}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    />
+  );
+}
+
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+/** Name, model, IP and VLAN in a small card. */
+function DetailCard({ n, w, h, P, detail, selected }: { n: LNode; w: number; h: number; P: TopoPalette; detail: boolean; selected: boolean }) {
+  const role = String(n.sw.role ?? "Other");
+  const glyph = glyphKind(n.sw, n.kind);
+  const ip = String(n.sw.mgmtIp || n.sw.ip || "");
+  const vlan = n.sw.vlan || n.sw.mgmtVlan;
+  const vc = vlanColor(vlan);
+  return (
+    <>
+      <rect width={w} height={h} rx={6} fill={P.node} stroke={selected ? P.selected : P.nodeLine} strokeWidth={selected ? 2.5 : 1} />
+      <rect width={3.5} height={h} rx={1.5} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
+      <Glyph kind={glyph} x={9} y={detail ? 6 : h / 2 - 8} size={16} color={P.selected} />
+      <text x={30} y={detail ? 18 : h / 2 + 4.5} fontSize={12} fontWeight={700} fill={P.text}>
+        {cut(String(n.sw.name), Math.floor((w - 44) / 7))}
+      </text>
+      {detail && (
+        <>
+          <text x={9} y={32} fontSize={9.5} fill={P.sub}>
+            {cut(String(n.sw.model || n.sw.type || role), 16)}
+            {ip && (
+              <tspan dx={6} fontFamily={MONO} fill={P.ip}>
+                {ip}
+              </tspan>
+            )}
+          </text>
+          <text x={9} y={42} fontSize={9} fill={P.sub2}>
+            {vlan ? (
+              <tspan fill={vc ?? P.sub2} fontWeight={700}>
+                {`VLAN ${String(vlan)}`}
+              </tspan>
+            ) : null}
+            <tspan dx={vlan ? 6 : 0}>{cut(String(n.sw.location ?? ""), 26)}</tspan>
+          </text>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Icon and name only. */
+function CompactCard({ n, w, h, P, selected }: { n: LNode; w: number; h: number; P: TopoPalette; selected: boolean }) {
+  const role = String(n.sw.role ?? "Other");
+  return (
+    <>
+      <rect width={w} height={h} rx={5} fill={P.node} stroke={selected ? P.selected : P.nodeLine} strokeWidth={selected ? 2.5 : 1} />
+      <rect width={3} height={h} rx={1.5} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
+      <Glyph kind={glyphKind(n.sw, n.kind)} x={7} y={h / 2 - 7} size={14} color={P.selected} />
+      <text x={26} y={h / 2 + 4} fontSize={11.5} fontWeight={700} fill={P.text}>
+        {cut(String(n.sw.name), Math.floor((w - 32) / 6.6))}
+      </text>
+    </>
+  );
+}
+
+/** A switch as its front panel: rack ears, label area with LEDs, port groups, SFP cages, console. */
+function FrontPanel({
+  n,
+  panel,
+  w,
+  h,
+  P,
+  full,
+  selected,
+  port,
+  cabled,
+}: {
+  n: LNode;
+  panel: Panel;
+  w: number;
+  h: number;
+  P: TopoPalette;
+  full: boolean;
+  selected: boolean;
+  port: string;
+  cabled: (name: string) => boolean;
+}) {
+  const f = panel.face;
+  const cx = panel.chassisX;
+  const cw = w - cx;
+  const lx = cx + EAR_W + 6;
+  const dark = parseInt(f.body.slice(1, 3), 16) < 128;
+  const ledOff = dark ? HW.ledOff : "#9aa3ad";
+  const ip = String(n.sw.mgmtIp || "");
+  const used = panel.ports.filter((p) => cabled(p.name)).length;
+  return (
+    <>
+      {full && (
+        <g>
+          <rect width={DETAILS_W - 6} height={h} rx={6} fill={P.node} stroke={selected ? P.selected : P.nodeLine} strokeWidth={selected ? 2.5 : 1} />
+          <rect width={3.5} height={h} rx={1.5} fill={ROLE_COLOR[String(n.sw.role ?? "Other")] ?? ROLE_COLOR.Other} />
+          <Glyph kind={glyphKind(n.sw, n.kind)} x={9} y={5} size={14} color={P.selected} />
+          <text x={27} y={16} fontSize={11.5} fontWeight={700} fill={P.text}>
+            {cut(String(n.sw.name), 17)}
+          </text>
+          <text x={9} y={28} fontSize={9} fill={P.sub}>
+            {cut(String(n.sw.model ?? ""), 24)}
+          </text>
+          <text x={9} y={39} fontSize={9} fontFamily={MONO} fill={P.ip}>
+            {ip}
+          </text>
+          <text x={9} y={49} fontSize={8.5} fill={P.sub2}>
+            {n.sw.mgmtVlan ? (
+              <tspan fill={vlanColor(n.sw.mgmtVlan) ?? P.sub2} fontWeight={700}>
+                {`VLAN ${String(n.sw.mgmtVlan)}`}
+              </tspan>
+            ) : null}
+            <tspan dx={n.sw.mgmtVlan ? 6 : 0}>{`${used}/${panel.ports.length} ports used`}</tspan>
+          </text>
+        </g>
+      )}
+      {/* chassis and rack ears */}
+      <rect x={cx} width={cw} height={h} rx={3} fill={f.body} stroke={selected && !full ? P.selected : "#11161b"} strokeWidth={selected && !full ? 2.5 : 1} />
+      <rect x={cx + 0.5} y={0.5} width={cw - 1} height={2} fill="#ffffff" opacity={0.07} />
+      {[cx, cx + cw - EAR_W].map((x) => (
+        <g key={x}>
+          <rect x={x} y={0} width={EAR_W} height={h} rx={2} fill={f.ear} />
+          <circle cx={x + EAR_W / 2} cy={8} r={1.9} fill="#14191e" />
+          <circle cx={x + EAR_W / 2} cy={h - 8} r={1.9} fill="#14191e" />
+        </g>
+      ))}
+      {/* label area */}
+      {full ? (
+        <>
+          <text x={lx} y={12} fontSize={7.5} fontWeight={800} letterSpacing={1} fill={f.text}>
+            {f.brand}
+          </text>
+          <text x={lx} y={22} fontSize={8} fill={f.sub}>
+            {f.series}
+          </text>
+        </>
+      ) : (
+        <>
+          <text x={lx} y={12} fontSize={10.5} fontWeight={700} fill={f.text}>
+            {cut(String(n.sw.name), 16)}
+          </text>
+          <text x={lx} y={22} fontSize={8} fill={f.sub}>
+            {cut(String(n.sw.model ?? ""), 20)}
+          </text>
+          <text x={lx} y={31} fontSize={6.5} fill={f.sub}>
+            <tspan fontWeight={800} letterSpacing={0.8}>
+              {f.brand}
+            </tspan>
+            {` ${f.series}`}
+          </text>
+        </>
+      )}
+      {f.leds.map((l, i) => (
+        <g key={l}>
+          <circle cx={lx + 3 + i * 17} cy={full ? 33 : 39} r={2} fill={l === "STCK" || l === "RPS" ? ledOff : HW.ledOn} />
+          <text x={lx + 3 + i * 17} y={full ? 42 : 47.5} fontSize={5} textAnchor="middle" fill={f.sub}>
+            {l}
+          </text>
+        </g>
+      ))}
+      {f.beacon && <circle cx={lx + 3 + f.leds.length * 17} cy={full ? 33 : 39} r={2.4} fill="#3b82f6" stroke="#9cc6ff" strokeWidth={0.6} />}
+      {/* PoE groups: an amber line under them */}
+      {panel.blocks
+        .filter((b) => b.poe)
+        .map((b) => (
+          <line key={b.x} x1={b.x} x2={b.x + b.w} y1={h - 2.2} y2={h - 2.2} stroke={HW.poe} strokeWidth={1.2} />
+        ))}
+      {/* ports */}
+      {panel.ports.map((p) => {
+        const on = cabled(p.name);
+        const picked = selected && port && samePort(port, p.name);
+        const frame = p.trunk ? HW.trunk : (vlanColor(p.vlan) ?? (p.sfp ? HW.cageLine : HW.socketLine));
+        const ledY = p.bottom ? p.y + PORT_H + 1.6 : p.y - 3.6;
+        const numY = p.bottom ? p.y + PORT_H + 9.6 : p.y - 5.6;
+        return (
+          <g key={p.name} data-port={p.name}>
+            <title>
+              {p.name}
+              {p.sfp ? " · SFP" : ""}
+              {p.poe ? " · PoE" : ""}
+              {p.trunk ? " · trunk" : p.vlan ? ` · VLAN ${p.vlan}` : ""}
+              {p.shut ? " · shut down" : on ? " · cabled" : " · free"}
+            </title>
+            {p.sfp ? (
+              <>
+                <rect x={p.x} y={p.y} width={PORT_W} height={PORT_H} rx={0.8} fill={HW.cage} stroke={picked ? P.selected : frame} strokeWidth={picked ? 2 : p.vlan || p.trunk ? 1.3 : 0.8} />
+                <rect x={p.x + 2} y={p.y + 2.5} width={PORT_W - 4} height={PORT_H - 5} fill={on ? HW.module : HW.slot} />
+                {on && (
+                  <>
+                    <rect x={p.x + 3.6} y={p.y + 4} width={2.6} height={3} fill="#3a4450" />
+                    <rect x={p.x + 7.8} y={p.y + 4} width={2.6} height={3} fill="#3a4450" />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <rect x={p.x} y={p.y} width={PORT_W} height={PORT_H} rx={1.2} fill={HW.socket} stroke={picked ? P.selected : frame} strokeWidth={picked ? 2 : p.vlan || p.trunk ? 1.3 : 0.7} />
+                {/* latch notch and contacts, mirrored on the bottom row */}
+                <rect x={p.x + 4.5} y={p.bottom ? p.y + PORT_H - 2.4 : p.y} width={5} height={2.4} fill={f.body} />
+                <rect x={p.x + 3} y={p.bottom ? p.y + 2 : p.y + PORT_H - 3} width={8} height={1} fill={HW.pins} />
+                {on && <rect x={p.x + 2.2} y={p.y + (p.bottom ? 1.6 : 3)} width={PORT_W - 4.4} height={PORT_H - 4.6} rx={0.8} fill={HW.plug} opacity={0.92} />}
+              </>
+            )}
+            <rect x={p.x + PORT_W / 2 - 2.5} y={ledY} width={5} height={2} rx={0.7} fill={p.shut ? HW.ledShut : on ? HW.ledOn : ledOff} />
+            <text x={p.x + PORT_W / 2} y={numY} fontSize={5.5} textAnchor="middle" fill={f.sub}>
+              {p.label}
+            </text>
+          </g>
+        );
+      })}
+      {panel.service.map((s) => (
+        <g key={s.kind}>
+          <title>{s.kind === "mgmt" ? "Management port" : "Console port"}</title>
+          {s.kind === "usbc" ? (
+            <rect x={s.x + 2} y={s.y + 3.5} width={PORT_W - 4} height={4} rx={2} fill={HW.socket} stroke="#8b96a1" strokeWidth={0.7} />
+          ) : (
+            <rect x={s.x} y={s.y} width={PORT_W} height={PORT_H} rx={1.2} fill={HW.socket} stroke={s.kind === "con" ? HW.console : "#8b96a1"} strokeWidth={1} />
+          )}
+          <text x={s.x + PORT_W / 2} y={s.kind === "mgmt" ? s.y + PORT_H + 9.6 : s.y - 5.6} fontSize={5} textAnchor="middle" fill={f.sub}>
+            {s.kind === "mgmt" ? "MGMT" : "CON"}
+          </text>
+        </g>
+      ))}
+    </>
+  );
+}
 
 /** Memoised: panning and zooming never re-render the drawing. */
 export const TopologySvg = memo(function TopologySvg({
@@ -94,10 +415,11 @@ export const TopologySvg = memo(function TopologySvg({
   port = "",
   onHover,
   palette: P = TOPO_LIGHT,
-  view = "details",
+  device = "detailed",
   marks,
   highlight = null,
   editing = false,
+  legend = true,
 }: {
   detail?: boolean;
   port?: string;
@@ -106,16 +428,18 @@ export const TopologySvg = memo(function TopologySvg({
   title?: string;
   hover?: string | null;
   selected?: string | null;
-  /** Port names on every link (otherwise only for the hovered / selected switch). */
+  /** Port names on every link (otherwise only for the hovered / selected device). */
   labels?: boolean;
   onHover?: (id: string | null) => void;
-  view?: DiagramView;
+  device?: DeviceStyle;
   /** Connected-device marks by node id. */
   marks?: ReadonlyMap<string, Mark>;
   /** Devices to stand out (e.g. one VLAN); the rest are dimmed. */
   highlight?: ReadonlySet<string> | null;
   /** Edit mode: connection handles on every device. */
   editing?: boolean;
+  /** The legend under the drawing (pictures); the app shows its own. */
+  legend?: boolean;
 }) {
   const focus = hover ?? selected;
   const touches = (e: Layout["edges"][number]) =>
@@ -124,17 +448,18 @@ export const TopologySvg = memo(function TopologySvg({
   const linked = new Set<string>();
   if (focus) for (const e of layout.edges) if (touches(e)) linked.add(e.a).add(e.b);
   // Ports with a cable in the drawing (their LED is lit on a front panel).
-  const cabled = new Set<string>();
+  const cabledBy = new Map<string, string[]>();
   for (const e of layout.edges) {
-    cabled.add(`${e.a}|${e.link.aPort}`);
-    if (e.link.bPort) cabled.add(`${e.b}|${e.link.bPort}`);
+    cabledBy.set(e.a, [...(cabledBy.get(e.a) ?? []), e.link.aPort]);
+    if (e.link.bPort) cabledBy.set(e.b, [...(cabledBy.get(e.b) ?? []), e.link.bPort]);
   }
-  const lead = (n: Layout["nodes"][number], name: string) => [...cabled].some((k) => k.startsWith(n.id + "|") && samePort(k.slice(n.id.length + 1), name));
   const W = layout.width + PAD * 2;
-  const H = layout.height + PAD * 2 + LEGEND_H + (title ? 30 : 0);
+  const groups = legend ? legendRows(legendItems(layout, device, marks), W) : [];
+  const LH = legend ? groups.reduce((h, g) => h + g.rows * ROW_H, 0) + 18 : 0;
+  const H = layout.height + PAD * 2 + LH + (title ? 30 : 0);
   const top = PAD + (title ? 30 : 0);
-  const copperDash = "7 4";
-  const showLabels = labels || view === "wiring";
+  const showLabels = labels;
+  let ly = 0;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} fontFamily="Segoe UI, Helvetica, Arial, sans-serif">
       <rect width={W} height={H} fill={P.paper} />
@@ -146,19 +471,7 @@ export const TopologySvg = memo(function TopologySvg({
       <g transform={`translate(${PAD},${top})`}>
         {layout.cards.map((c) => (
           <g key={c.name} data-card={c.name}>
-            <rect
-              x={c.x}
-              y={c.y}
-              width={c.w}
-              height={c.h}
-              rx={10}
-              fill={c.core ? P.coreCard : P.card}
-              stroke={P.cardLine}
-              strokeDasharray={c.core ? undefined : "5 4"}
-            />
-            <text x={c.x + 12} y={c.y + 19} fontSize={13} fontWeight={700} fill={P.cardTitle}>
-              {c.name}
-            </text>
+            <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={10} fill={c.core ? P.coreCard : P.card} stroke={P.cardLine} strokeDasharray={c.core ? undefined : "5 4"} />
             {!layout.nodes.some((n) => layout.cards[n.card] === c) && (
               <text x={c.x + 12} y={c.y + 44} fontSize={12} fill={P.sub}>
                 No devices here yet
@@ -166,33 +479,45 @@ export const TopologySvg = memo(function TopologySvg({
             )}
           </g>
         ))}
-        {/* Dimmed links first, highlighted ones on top. */}
+        {/* Dimmed links first, highlighted ones on top. A paper-coloured casing keeps crossings readable. */}
         {[...layout.edges]
           .sort((a, b) => Number(lit(a)) - Number(lit(b)))
-          .map((e) => (
-            <g key={e.id} data-edge={e.id}>
-              <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
-              <path
-                d={e.d}
-                fill="none"
-                stroke={rootColor(layout, e.root)}
-                strokeWidth={focus && touches(e) ? 3.2 : view === "wiring" ? 2.6 : 2}
-                strokeDasharray={e.fiber ? undefined : copperDash}
-                strokeLinejoin="round"
-                opacity={lit(e) ? 1 : 0.15}
-              />
-            </g>
-          ))}
+          .map((e) => {
+            const on = lit(e);
+            const width = focus && touches(e) ? 3.2 : 2.2;
+            return (
+              <g key={e.id} data-edge={e.id}>
+                <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
+                {on && <path d={e.d} fill="none" stroke={P.paper} strokeWidth={width + 3} strokeLinejoin="round" />}
+                <path
+                  d={e.d}
+                  fill="none"
+                  stroke={rootColor(layout, e.root)}
+                  strokeWidth={width}
+                  strokeDasharray={e.fiber ? undefined : COPPER_DASH}
+                  strokeLinejoin="round"
+                  opacity={on ? 1 : 0.15}
+                />
+              </g>
+            );
+          })}
+        {/* Area titles above the cables that pass by them. */}
+        {layout.cards.map((c) => (
+          <text key={c.name} x={c.x + 12} y={c.y + 19} fontSize={13} fontWeight={700} fill={P.cardTitle} stroke={c.core ? P.coreCard : P.card} strokeWidth={5} paintOrder="stroke" pointerEvents="none">
+            {c.name}
+          </text>
+        ))}
         {layout.nodes.map((n) => {
-          const role = String(n.sw.role ?? "Other");
           const dim = (focus && n.id !== focus && !linked.has(n.id)) || (highlight && !highlight.has(n.id));
-          const kind = n.kind ?? "Switch";
           const w = n.w ?? NODE_W;
           const h = n.h ?? NODE_H;
           const mark = marks?.get(n.id);
           const name = String(n.sw.name);
           const hidden = n.summary.find((x) => x.type === "endpoint")?.count;
-          const panel = view === "panel" && n.ports;
+          const isSel = n.id === selected;
+          const endpoint = n.id.startsWith("endpoint:");
+          const style: DeviceStyle = n.panel ? device : endpoint && device === "panel" ? "compact" : device === "panel" || device === "full" ? "detailed" : device;
+          const cabled = (p: string) => (cabledBy.get(n.id) ?? []).some((c) => samePort(c, p));
           return (
             <g
               key={n.id}
@@ -208,94 +533,25 @@ export const TopologySvg = memo(function TopologySvg({
                   y={-4}
                   width={w + 8}
                   height={h + 8}
-                  rx={10}
+                  rx={9}
                   fill="none"
                   stroke={MARK_COLOR[mark]}
                   strokeWidth={mark === "same" ? 2 : 3}
                   strokeDasharray={mark === "same" ? "5 3" : undefined}
                 >
-                  <title>{mark === "connected" ? "Connected device" : mark === "chosen" ? "Chosen in Connect" : "Same model as the connected device"}</title>
+                  <title>{MARK_TEXT[mark]}</title>
                 </rect>
               )}
-              {panel ? (
-                <>
-                  <rect width={w} height={h} rx={4} fill={PANEL.body} stroke={n.id === selected ? P.selected : "#1d242c"} strokeWidth={n.id === selected ? 2.5 : 1} />
-                  <rect width={w} height={20} rx={4} fill={PANEL.head} />
-                  <rect width={4} height={20} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
-                  <text x={10} y={14} fontSize={12} fontWeight={700} fill={PANEL.text}>
-                    {name.length > 24 ? name.slice(0, 23) + "…" : name}
-                  </text>
-                  <text x={w - 8} y={14} fontSize={10} fill={PANEL.sub} textAnchor="end">
-                    {String(n.sw.model ?? "")}
-                  </text>
-                  {n.ports!.map((p) => {
-                    const on = lead(n, p.name);
-                    const picked = n.id === selected && port && samePort(port, p.name);
-                    const ledY = p.bottom ? p.y + PORT_H + 1.5 : p.y - 3;
-                    return (
-                      <g key={p.name} data-port={p.name}>
-                        <title>
-                          {p.name}
-                          {p.sfp ? " · SFP" : ""}
-                          {p.poe ? " · PoE" : ""}
-                          {on ? " · cabled" : ""}
-                        </title>
-                        <rect
-                          x={p.x}
-                          y={p.y}
-                          width={PORT_W}
-                          height={PORT_H}
-                          rx={p.sfp ? 1 : 1.5}
-                          fill={p.sfp ? PANEL.cage : PANEL.socket}
-                          stroke={picked ? P.selected : p.sfp ? PANEL.cageLine : PANEL.socketLine}
-                          strokeWidth={picked ? 2 : 0.8}
-                        />
-                        {p.sfp ? (
-                          <rect x={p.x + 2.5} y={p.y + 2.5} width={PORT_W - 5} height={PORT_H - 5} fill="none" stroke={PANEL.socketLine} strokeWidth={0.6} />
-                        ) : (
-                          <rect x={p.x + 4} y={p.bottom ? p.y + PORT_H - 2.5 : p.y} width={5} height={2.5} fill={PANEL.body} />
-                        )}
-                        <rect x={p.x + PORT_W / 2 - 2} y={ledY} width={4} height={1.8} rx={0.6} fill={on ? PANEL.ledOn : PANEL.ledOff} />
-                      </g>
-                    );
-                  })}
-                  {mark && <circle cx={w - 6} cy={-6} r={5} fill={MARK_COLOR[mark]} stroke={P.paper} strokeWidth={1.5} />}
-                </>
+              {n.panel ? (
+                <FrontPanel n={n} panel={n.panel} w={w} h={h} P={P} full={device === "full"} selected={isSel} port={port} cabled={cabled} />
+              ) : style === "compact" ? (
+                <CompactCard n={n} w={w} h={h} P={P} selected={isSel} />
               ) : (
-                <>
-                  <rect width={w} height={h} rx={7} fill={P.node} stroke={n.id === selected ? P.selected : P.nodeLine} strokeWidth={n.id === selected ? 2.5 : 1} />
-                  <rect width={w} height={view === "wiring" ? 3 : 5} rx={2} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
-                  {mark ? (
-                    <circle cx={w - 12} cy={view === "wiring" ? h / 2 : 17} r={5} fill={MARK_COLOR[mark]} />
-                  ) : (
-                    n.root && !n.core && view !== "wiring" && <circle cx={w - 12} cy={17} r={5} fill={rootColor(layout, n.root)} />
-                  )}
-                  <path
-                    transform={view === "wiring" ? `translate(7,${h / 2 - 9}) scale(.75)` : "translate(8,11) scale(.85)"}
-                    d={glyphs[kind] ?? glyphs.Other}
-                    stroke={P.selected}
-                    fill="none"
-                    strokeWidth={2}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                  />
-                  <text x={view === "wiring" ? 29 : 33} y={view === "wiring" ? h / 2 + 4.5 : 25} fontSize={view === "wiring" ? 12.5 : 14} fontWeight={700} fill={P.text}>
-                    {name.length > (view === "wiring" ? 15 : 21) ? name.slice(0, view === "wiring" ? 14 : 20) + "…" : name}
-                  </text>
-                  {view !== "wiring" && detail && (
-                    <text x={10} y={42} fontSize={11} fill={P.sub}>
-                      {[n.sw.model, n.sw.mgmtIp || n.sw.ip].filter(Boolean).join("  ·  ").slice(0, 34)}
-                    </text>
-                  )}
-                  {view !== "wiring" && (
-                    <text x={10} y={56} fontSize={11} fill={P.sub2}>
-                      {detail ? [n.sw.type || role, n.sw.vlan && `VLAN ${n.sw.vlan}`].filter(Boolean).join(" · ") : ""}
-                    </text>
-                  )}
-                </>
+                <DetailCard n={n} w={w} h={h} P={P} detail={detail} selected={isSel} />
               )}
+              {mark && <circle cx={w - 1} cy={1} r={5} fill={MARK_COLOR[mark]} stroke={P.paper} strokeWidth={1.5} />}
               <title>
-                {name} · {kind}
+                {name} · {glyphKind(n.sw, n.kind)}
               </title>
               {hidden ? (
                 <text x={w} y={h + 13} fontSize={10.5} fill={P.sub} textAnchor="end">
@@ -319,8 +575,8 @@ export const TopologySvg = memo(function TopologySvg({
               key={`${e.id}a`}
               x={e.la.x}
               y={e.la.y}
-              transform={e.la.vertical ? `rotate(90 ${e.la.x} ${e.la.y})` : undefined}
               fontSize={10}
+              fontFamily={MONO}
               fill={P.text}
               stroke={P.halo}
               strokeWidth={3}
@@ -335,6 +591,7 @@ export const TopologySvg = memo(function TopologySvg({
               x={e.lb.x}
               y={e.lb.y}
               fontSize={10}
+              fontFamily={MONO}
               fill={P.text}
               stroke={P.halo}
               strokeWidth={3}
@@ -347,50 +604,30 @@ export const TopologySvg = memo(function TopologySvg({
             </text>,
           ])}
       </g>
-      {/* Legend */}
-      <g transform={`translate(${PAD},${H - LEGEND_H + 6})`} fontSize={12} fill={P.sub2}>
-        {layout.roots.map((r, i) => {
-          const name = layout.nodes.find((n) => n.id === r)?.sw.name ?? r;
-          return (
-            <g key={r} transform={`translate(${i * 150},0)`}>
-              <line x1={0} y1={8} x2={26} y2={8} stroke={rootColor(layout, r)} strokeWidth={3} />
-              <text x={32} y={12}>
-                {String(name)} links
-              </text>
-            </g>
-          );
-        })}
-        <g transform={`translate(${layout.roots.length * 150},0)`}>
-          <line x1={0} y1={8} x2={26} y2={8} stroke={P.neutral} strokeWidth={2} />
-          <text x={32} y={12}>
-            fiber
-          </text>
-          <line x1={80} y1={8} x2={106} y2={8} stroke={P.neutral} strokeWidth={2} strokeDasharray={copperDash} />
-          <text x={112} y={12}>
-            copper / other
-          </text>
-          {view === "panel" && (
-            <g transform="translate(220,0)">
-              <rect x={0} y={7} width={6} height={2.5} rx={0.8} fill={PANEL.ledOn} />
-              <text x={12} y={12}>
-                port cabled
-              </text>
-            </g>
-          )}
-          {marks && marks.size > 0 && (
-            <g transform={`translate(${view === "panel" ? 330 : 220},0)`}>
-              {(["connected", "chosen", "same"] as const).map((m, i) => (
-                <g key={m} transform={`translate(${i * 130},0)`}>
-                  <circle cx={5} cy={8} r={5} fill={MARK_COLOR[m]} />
-                  <text x={15} y={12}>
-                    {m === "connected" ? "connected" : m === "chosen" ? "chosen in Connect" : "same model"}
-                  </text>
-                </g>
-              ))}
-            </g>
-          )}
+      {legend && (
+        <g transform={`translate(${PAD},${H - LH + 4})`} fontSize={11} fill={P.sub2}>
+          <line x1={0} x2={W - PAD * 2} y1={-2} y2={-2} stroke={P.cardLine} />
+          {groups.map((g) => {
+            const y0 = ly;
+            ly += g.rows * ROW_H;
+            return (
+              <g key={g.title} transform={`translate(0,${y0 + 6})`}>
+                <text y={11} fontWeight={700} fill={P.sub}>
+                  {g.title}
+                </text>
+                {g.items.map((it, i) => (
+                  <g key={i} transform={`translate(${90 + (i % g.per) * ITEM_W},${Math.floor(i / g.per) * ROW_H})`}>
+                    <LegendSwatch item={it} color={P.selected} />
+                    <text x={32} y={11}>
+                      {cut(it.label, 24)}
+                    </text>
+                  </g>
+                ))}
+              </g>
+            );
+          })}
         </g>
-      </g>
+      )}
     </svg>
   );
 });

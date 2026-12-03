@@ -246,6 +246,37 @@ describe("history tree", () => {
     expect(h[1].parent).toBe(h[2].key);
     expect((await store.undo(id))?.site.info.notes).toBe("1");
   });
+
+  it("removes the Undo / Redo versions an earlier build saved, once", async () => {
+    const { kv, store, edit, id } = await setup();
+    await edit("a");
+    const vault = (store as unknown as { vault: { encrypt(v: unknown): Promise<string> } }).vault;
+    const real = (await store.history(id))[0];
+    const cur = (await store.site(id))!;
+    const at = (n: number) => `hist:${id}:${String(Date.now() + n).padStart(15, "0")}`;
+    const data = (notes: string) => ({ ...real.site, info: { ...real.site.info, notes } });
+    const [u, r] = [at(10), at(20)];
+    await kv.set(u, await vault.encrypt({ v: 2, at: 1, reason: "Undo", parent: real.key, site: data("") }));
+    await kv.set(r, await vault.encrypt({ v: 2, at: 2, reason: "Redo", parent: u, site: data("a") }));
+    const { historyFormat: _f, ...old } = { ...cur, head: r, redo: [] };
+    void _f;
+    await kv.set(`site:${id}`, await vault.encrypt(old));
+    const h = await store.history(id);
+    expect(h.map((v) => v.reason)).not.toContain("Undo");
+    expect(h.map((v) => v.reason)).not.toContain("Redo");
+    expect((await store.site(id))!.head).toBe(real.key);
+    expect((await store.undo(id))?.action).toBe(real.reason);
+  });
+
+  it("moving devices in the diagram is a version but not a reason to export", async () => {
+    const { store, id } = await setup();
+    const site = (await store.markExported((await store.site(id))!))!;
+    const moved = await store.saveSite({ ...site, diagramPositions: { x: { x: 1, y: 2 } } }, "Before moving 1 device in the diagram");
+    expect(moved.updatedAt).toBe(site.updatedAt);
+    expect((await store.history(id))[0].reason).toBe("Moving 1 device in the diagram");
+    const edited = await store.saveSite({ ...moved, info: { ...moved.info, notes: "n" } }, "Before editing");
+    expect(edited.updatedAt).toBeGreaterThanOrEqual(site.exportedAt ?? 0);
+  });
 });
 
 describe("tree and links", () => {

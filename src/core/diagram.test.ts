@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleSite } from "./sample";
-import { changeCable, diagramLayout, devicePorts, endpointId, lineOf, panelOf, PORT_H, removeDevice, vlanMembers } from "./diagram";
+import { changeCable, diagramLayout, devicePorts, endpointId, lineOf, panelOf, PORT_H, PORT_W, removeDevice, vlanMembers } from "./diagram";
 
 describe("inventory diagram", () => {
   it("draws all devices and traces the gate camera through its actual uplink", () => {
@@ -76,16 +76,30 @@ describe("diagram views", () => {
     expect(sfp.map((x) => x.name)).toEqual(["te1/0/1", "te1/0/2", "te1/0/3", "te1/0/4"]);
     expect(Math.min(...sfp.map((x) => x.x))).toBeGreaterThan(Math.max(...p.ports.filter((x) => !x.sfp).map((x) => x.x)));
     expect(panelOf(tables, "no such switch")).toBeNull();
+    // The "full" style puts the details first: the ports move right by the details column.
+    const full = panelOf(tables, "ACCESS-2", true)!;
+    expect(full.ports[0].x - p.ports[0].x).toBe(full.chassisX);
+    expect(full.face.series).toBe("Catalyst 1300");
+  });
+
+  it("knows well-known models and their faces", async () => {
+    const { catalogModel } = await import("./catalog");
+    const { faceOf } = await import("./hardware");
+    expect(catalogModel("C9200L-24P-4G-E")?.ports).toBe("gi1/0/1-24 poe; gi1/1/1-4 sfp");
+    expect(catalogModel("WS-C2960X-48FPS-L")?.poeBudget).toBe(740);
+    expect(faceOf("C9300-48P").mgmt).toBe(true);
+    expect(faceOf("C1300-24FP-4X").console).toBe("usbc");
+    expect(faceOf("Something else").series).toBe("Switch");
   });
 
   it("starts each front-panel wire at its port", () => {
     const { tables } = sampleSite();
-    const l = diagramLayout(tables, {}, "", { view: "panel" });
+    const l = diagramLayout(tables, {}, "", { device: "panel" });
     const acc2 = l.nodes.find((n) => n.id === "access-2")!;
     const cam = l.edges.find((e) => e.b === endpointId("CAM-001"))!;
     const g1 = acc2.ports!.find((x) => x.name === "gi1/0/1")!;
     const [, x, y] = /^M([\d.]+) ([\d.]+)/.exec(cam.d)!.map(Number);
-    expect(x).toBeCloseTo(acc2.x + g1.x + 13 / 2);
+    expect(x).toBeCloseTo(acc2.x + g1.x + PORT_W / 2);
     expect(y).toBe(acc2.y + g1.y);
     // gi1/0/2 is in the bottom row: its wire leaves from the bottom edge of the port.
     const cam2 = l.edges.find((e) => e.b === endpointId("CAM-002"))!;
@@ -93,11 +107,13 @@ describe("diagram views", () => {
     expect(Number(/^M[\d.]+ ([\d.]+)/.exec(cam2.d)![1])).toBe(acc2.y + g2.y + PORT_H);
   });
 
-  it("packs devices tighter in compact density and can hide endpoints", () => {
+  it("puts more room between devices and cables with wide spacing, and can hide endpoints", () => {
     const { tables } = sampleSite();
-    const roomy = diagramLayout(tables);
-    const compact = diagramLayout(tables, {}, "", { density: "compact" });
-    expect(compact.width * compact.height).toBeLessThan(roomy.width * roomy.height);
+    const normal = diagramLayout(tables);
+    const tight = diagramLayout(tables, {}, "", { spacing: "tight" });
+    const wide = diagramLayout(tables, {}, "", { spacing: "wide" });
+    expect(tight.width * tight.height).toBeLessThan(normal.width * normal.height);
+    expect(wide.width * wide.height).toBeGreaterThan(normal.width * normal.height);
     const bare = diagramLayout(tables, {}, "", { hideEndpoints: true });
     expect(bare.nodes.map((n) => n.id).sort()).toEqual(["access-1", "access-2", "core-l3"]);
     expect(bare.nodes.find((n) => n.id === "access-2")!.summary).toEqual([{ type: "endpoint", count: 2 }]);

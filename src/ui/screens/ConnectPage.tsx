@@ -19,6 +19,7 @@ import { fileStamp, safeName, useApp } from "../state";
 import { getParam, setParams, useFlag, useParam } from "../url";
 import { canBe, setActiveConnection, setConnected, useConnected } from "../connection";
 import { MarkDot } from "../components/MarkDot";
+import { DeviceIcon, glyphKind } from "../deviceIcons";
 import { Terminal, type TerminalHandle } from "../components/Terminal";
 import { CLEAR_KEY } from "../shortcuts";
 import { DeviceConfigPanel, type DeviceInfo } from "../components/DeviceConfigPanel";
@@ -572,6 +573,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
                   >
                     <span className="side-name">
                       <MarkDot c={conn} sw={{ name: s.name, model: s.model }} />
+                      <DeviceIcon kind={glyphKind({ name: s.name, role: s.role ?? null })} size={14} className="cell-icon" />
                       {s.name}
                     </span>
                     <span className="side-model">

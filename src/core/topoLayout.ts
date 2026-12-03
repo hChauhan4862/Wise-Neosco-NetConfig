@@ -35,6 +35,8 @@ export interface LNode {
   h?: number;
   /** Front panel ports (front-panel view). */
   ports?: import("./diagram").PanelPort[];
+  /** The whole front panel (chassis, LEDs, console). */
+  panel?: import("./diagram").Panel;
   /** Core switch this switch hangs off (for the link colour), or null. */
   root: string | null;
   core: boolean;
