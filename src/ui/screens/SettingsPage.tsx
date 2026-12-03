@@ -3,12 +3,13 @@ import { MAX_HISTORY, Store, defaultHistoryLimit } from "../../core/store";
 import { masterPasswordProblem, WrongPassword } from "../../core/vault";
 import { isNative } from "../../platform/native";
 import { useApp } from "../state";
-import { confirmPassword, typeToConfirm } from "../dialog";
+import { typeToConfirm } from "../dialog";
 import { APP_NAME } from "../../core/excel";
 import pkg from "../../../package.json";
 import type { Usage } from "../../platform/kv";
 import { useAppearance, type Appearance } from "../theme";
-import { autoCheckEnabled, checkForUpdate, reviewUpdate, setAutoCheck, useUpdate } from "../updates";
+import { autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
+import { getActiveConnection } from "../connection";
 import { confirmDialog } from "../dialog";
 import {
   NATIVE_FILE_LIMIT,
@@ -140,23 +141,6 @@ export function SettingsPage() {
 
 
       <Section title="Danger zone" desc="Cannot be undone." danger>
-        {app.site && <Row label="Clear site history" help={`Delete the saved versions of ${app.site.info.name} and keep one History cleanup entry.`}>
-          <button className="danger" onClick={async () => {
-            const id = app.site!.id;
-            const password = await confirmPassword("Enter the app password to delete this site's saved history.", "Clear site history");
-            if (password === null) return;
-            try {
-              if (!(await Store.checkPassword(app.store.kv, password))) {
-                app.toast("Incorrect app password.", "error");
-                return;
-              }
-              await app.clearHistory(id);
-              app.toast("History cleanup complete.");
-            } catch (e) {
-              app.toast((e as Error).message, "error");
-            }
-          }}>Clear history…</button>
-        </Row>}
         <Row label="Erase everything" help={`Deletes all sites, credentials, history and the password ${here}. Export Excel first.`}>
           <button
             className="danger"
@@ -373,6 +357,12 @@ function DebugSection() {
 function UpdatesSection() {
   const u = useUpdate();
   const [auto, setAuto] = useState(autoCheckEnabled);
+  const install = async () => {
+    const c = getActiveConnection();
+    if (c && !(await confirmDialog(`${c.label} is logged out and disconnected before the app restarts.`, { title: "Update", okText: "Continue" }))) return;
+    if (c) await c.disconnect();
+    await installUpdate();
+  };
   const status =
     u.kind === "checking"
       ? "Checking…"
@@ -391,7 +381,7 @@ function UpdatesSection() {
     <Section title="Updates" desc="Signed releases from GitHub.">
       <Row label={`Version ${pkg.version}`} help={status}>
         {u.kind === "available" ? (
-          <button className="primary" onClick={() => void reviewUpdate()}>
+          <button className="primary" onClick={() => void install()}>
             Install {u.version} and restart
           </button>
         ) : (

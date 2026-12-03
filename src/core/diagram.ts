@@ -39,7 +39,7 @@ export function devicePorts(t: Tables, name: unknown) {
   return [...ports.values()].sort((a, b) => portOrder(a.name, b.name));
 }
 
-export function diagramLayout(t: Tables, positions: DiagramPositions = {}, location = "", options: { compact?: boolean; showAreas?: boolean } = {}): Layout {
+export function diagramLayout(t: Tables, positions: DiagramPositions = {}, location = ""): Layout {
   const nodes: LNode[] = [],
     cards: Layout["cards"] = [],
     edges: Layout["edges"] = [];
@@ -60,19 +60,15 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       groups.get(key)!.rows.push({ row, endpoint });
     }
   }
-  if (options.showAreas) for (const locationRow of t.locations) {
-    const name = String(locationRow.name);
-    if ((!location || same(name, location)) && !groups.has(normKey(name))) groups.set(normKey(name), { name, rows: [] });
-  }
   const cols = Math.max(1, Math.ceil(Math.sqrt(groups.size)));
   for (const { name, rows } of groups.values()) {
-    const card = { name, x: 0, y: 0, w: NODE_W + 72, h: NODE_H + 64, core: false };
+    const card = { name, x: 0, y: 0, w: 0, h: 0, core: false };
     const across = Math.max(1, Math.ceil(Math.sqrt(rows.length / 2)));
     for (const [i, { row, endpoint }] of rows.entries()) {
       const id = endpoint ? endpointId(row.name) : normKey(row.name);
       const pos = positions[id];
-      const dx = Math.max(36, pos?.x ?? 36 + (i % across) * (NODE_W + (options.compact ? 48 : 92)));
-      const dy = Math.max(36, pos?.y ?? 36 + Math.floor(i / across) * (NODE_H + (options.compact ? 28 : 54)));
+      const dx = Math.max(36, pos?.x ?? 36 + (i % across) * (NODE_W + 70));
+      const dy = Math.max(36, pos?.y ?? 36 + Math.floor(i / across) * (NODE_H + 36));
       const parent = switches.get(endpoint ? normKey(row.switch) : id);
       const core = !endpoint && Boolean(parent?.core);
       const modelKind = models.get(normKey(row.model))?.kind;
@@ -117,7 +113,6 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
     indices.forEach((idx, col) => {
       widths[col] = Math.max(widths[col], cards[idx].w);
     });
-  const rowGap = options.compact ? 52 : 84;
   let height = 24,
     width = 0;
   const gutters: number[] = [];
@@ -129,15 +124,15 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       card.y = height;
       gutters[idx] = x + widths[col];
       width = Math.max(width, x + card.w);
-      x += widths[col] + (options.compact ? 52 : 92);
+      x += widths[col] + 76;
     }
-    height += indices.reduce((h, i) => Math.max(h, cards[i].h), 0) + rowGap;
+    height += indices.reduce((h, i) => Math.max(h, cards[i].h), 0) + 72;
   }
   for (const n of nodes) {
     n.x += cards[n.card].x;
     n.y += cards[n.card].y;
   }
-  height = Math.max(0, height - rowGap);
+  height = Math.max(0, height - 72);
   const index = new Map(nodes.map((n) => [n.id, n]));
   function wire(link: GraphLink, a: string, b: string) {
     const from = index.get(a),
@@ -227,41 +222,4 @@ export function changeCable(t: Tables, device: Row, endpoint: boolean, port: str
     attach(target, targetPort, String(device.name), port);
   }
   return { ...t, ports };
-}
-
-/** Rank devices outward from the inventory's core, then walk each direction separately. */
-export function relatedDevices(layout: Layout, selected: string): Set<string> {
-  const neighbours = new Map(layout.nodes.map(node => [node.id, new Set<string>()]));
-  for (const edge of layout.edges) {
-    neighbours.get(edge.a)?.add(edge.b);
-    neighbours.get(edge.b)?.add(edge.a);
-  }
-  const ranks = new Map<string, number>();
-  const assignRanks = (roots: string[]) => {
-    const queue = [...roots];
-    roots.forEach(id => ranks.set(id, 0));
-    for (const id of queue) {
-      for (const next of neighbours.get(id) ?? []) {
-        if (ranks.has(next)) continue;
-        ranks.set(next, ranks.get(id)! + 1);
-        queue.push(next);
-      }
-    }
-  };
-  assignRanks(layout.nodes.filter(node => node.core).map(node => node.id));
-  for (const node of layout.nodes) if (!ranks.has(node.id)) assignRanks([node.id]);
-  const result = new Set([selected]);
-  for (const direction of [-1, 1]) {
-    const queue = [selected];
-    const visited = new Set(queue);
-    for (const id of queue) {
-      for (const next of neighbours.get(id) ?? []) {
-        if (visited.has(next) || direction * (ranks.get(next)! - ranks.get(id)!) <= 0) continue;
-        visited.add(next);
-        result.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return result;
 }

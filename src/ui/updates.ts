@@ -4,8 +4,6 @@
  * was built with. The web app always runs the latest version, so this is desktop only.
  */
 import { useEffect, useState } from "react";
-import { confirmDialog } from "./dialog";
-import { getActiveConnection } from "./connection";
 import { isNative } from "../platform/native";
 
 export type UpdateState =
@@ -56,20 +54,8 @@ export async function checkForUpdate(): Promise<void> {
   }
 }
 
-export async function reviewUpdate(): Promise<void> {
-  const update = state;
-  if (update.kind !== "available") return;
-  const connection = getActiveConnection();
-  const message = `Version ${update.version} will be installed and the app will restart.` +
-    (connection ? ` ${connection.label} will be disconnected first.` : "");
-  if (!(await confirmDialog(message, { title: "Release notes", notes: update.notes, okText: "Install and restart" }))) return;
-  if (state !== update) return;
-  await getActiveConnection()?.disconnect();
-  await installUpdate();
-}
-
 /** Download, install, then restart the app (the console is disconnected by the restart). */
-async function installUpdate(): Promise<void> {
+export async function installUpdate(): Promise<void> {
   if (!found) return;
   const version = found.version;
   let done = 0;

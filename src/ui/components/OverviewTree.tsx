@@ -1,6 +1,3 @@
-import { ConnectionDot } from "./ConnectionDot";
-import { connectionMark, useInventoryConnection } from "../connection";
-import { useApp } from "../state";
 import { useMemo, useState, type ReactNode } from "react";
 import { buildTree, endpointSummary, type LocationNode } from "../../core/tree";
 import { TABLE, rowKey, type Row, type TableId, type Tables } from "../../core/schema";
@@ -10,15 +7,7 @@ import { setParams, useFlag, useParam } from "../url";
 
 /** Location ▸ Switch ▸ Port ▸ Device, collapsible, searchable, click to edit. */
 export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issues: Issue[]; onEdit: (t: TableId, r: Row) => void }) {
-  const connection = useInventoryConnection(useApp().site!.id);
-  const [filter, setFilter] = useState("all");
-  const filtering = !!connection && filter !== "all";
-  const tree = useMemo(() => buildTree(tables).map(location => filtering ? {
-    ...location, loose: [], switches: location.switches.filter(({ sw }) => {
-      const mark = connectionMark(connection, sw);
-      return filter === "connected" ? mark === "connected" : Boolean(mark);
-    }),
-  } : location).filter(location => !filtering || location.switches.length), [tables, filtering, filter, connection]);
+  const tree = useMemo(() => buildTree(tables), [tables]);
   const vnames = useMemo(() => vlanNames(tables), [tables]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(tree.map((l) => `L:${l.name}`)));
   const [query, setQuery] = useParam("oq", "");
@@ -110,7 +99,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         sk,
         1,
         [
-          <b><ConnectionDot mark={connectionMark(connection, s.sw)} />{String(s.sw.name)}</b>,
+          <b>{String(s.sw.name)}</b>,
           String(s.sw.role ?? "Switch"),
           String(s.sw.model ?? ""),
           vlanText(s.sw.mgmtVlan),
@@ -191,12 +180,6 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
     <>
       <p className="muted help">Everything nested: Location ▸ Switch ▸ Port ▸ Device. Click a name to edit it. Always up to date with the other tabs.</p>
       <div className="toolbar">
-        {connection && <select aria-label="Connection filter" value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="all">All devices</option>
-          <option value="connected">Connected device</option>
-          <option value="model">Connected model</option>
-        </select>}
-
         <input className="search" placeholder="Search name, IP, port, description…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="check">
           <input type="checkbox" checked={hideEmptyPorts} onChange={(e) => setHideEmptyPorts(e.target.checked)} /> Hide unused ports

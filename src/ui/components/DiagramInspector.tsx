@@ -8,7 +8,6 @@ import { RowEditor } from "./RowEditor";
 import { useSuggestions } from "./suggest";
 
 export function DiagramInspector({
-  editable,
   device,
   endpoint,
   port,
@@ -17,7 +16,6 @@ export function DiagramInspector({
   onClose,
   onFocus,
 }: {
-  editable: boolean;
   device: Row;
   endpoint: boolean;
   port: string;
@@ -105,7 +103,7 @@ export function DiagramInspector({
       </p>
       <div className="row-actions">
         <button onClick={onFocus}>Focus selection</button>
-        {editable && <button onClick={() => setEdit(true)}>Edit device</button>}
+        <button onClick={() => setEdit(true)}>Edit device</button>
         {!endpoint && (
           <button onClick={() => setParams({ page: "connect", sw: String(device.name), sel: null }, { push: true })}>Connect console</button>
         )}
@@ -166,7 +164,7 @@ export function DiagramInspector({
               </button>
             ))}
           {!peer && !peers.length && <p>No recorded connection.</p>}
-          {editable && (!peers.length || endpoint || peer) && (
+          {(!peers.length || endpoint || peer) && (
             <button
               onClick={() => {
                 setRewire(!rewire);
@@ -177,7 +175,7 @@ export function DiagramInspector({
               {rewire ? "Cancel" : attached ? "Change or disconnect" : "Connect port"}
             </button>
           )}
-          {editable && rewire && (
+          {rewire && (
             <div className="diagram-cable">
               <label>
                 Destination switch
@@ -224,7 +222,7 @@ export function DiagramInspector({
           {i.message}
         </p>
       ))}
-      {editable && edit && (
+      {edit && (
         <RowEditor
           def={TABLE[table]}
           row={device}

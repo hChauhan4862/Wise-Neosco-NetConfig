@@ -16,7 +16,7 @@ import { Brand } from "./ui/components/Brand";
 import { Icon, type IconName } from "./ui/components/Icon";
 import { ALT, dialogOpen, typing } from "./ui/shortcuts";
 import { ShortcutsDialog } from "./ui/components/Shortcuts";
-import { reviewUpdate, useStartupUpdateCheck, useUpdate } from "./ui/updates";
+import { installUpdate, useStartupUpdateCheck, useUpdate } from "./ui/updates";
 import { useParam } from "./ui/url";
 import { DialogHost, confirmDialog } from "./ui/dialog";
 import { getActiveConnection } from "./ui/connection";
@@ -141,7 +141,6 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
   useStartupUpdateCheck();
   const site = app.site;
   useShortcuts({
-    history: (direction) => { if (!locked) void app.stepHistory(direction); },
     page: (i) => NAV[i] && go(NAV[i].id),
     settings: () => go("settings"),
     sites: () => go("sites"),
@@ -204,10 +203,6 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
               <option value={MANAGE_SITES}>Manage sites…</option>
             </select>
           </label>
-          <div className="history-arrows">
-            <button className="icon-btn" disabled={!app.canUndo} onClick={() => void app.stepHistory("undo")} aria-label="Undo" title="Undo (Ctrl/⌘ Z)">↶</button>
-            <button className="icon-btn" disabled={!app.canRedo} onClick={() => void app.stepHistory("redo")} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)">↷</button>
-          </div>
           <UpdateButton />
           <ProfileMenu onSettings={()=>go("settings")} onHelp={()=>setHelp(true)} onLogout={logout} />
         </header>
@@ -273,7 +268,7 @@ function ProfileMenu({onSettings,onHelp,onLogout}:{onSettings:()=>void;onHelp:()
 }
 
 /** App-wide keys (page keys live on their pages). Single keys never fire while typing. */
-function useShortcuts(h: { history: (direction: "undo" | "redo") => void; page: (i: number) => void; settings: () => void; sites: () => void; exportExcel: () => void; lock: () => void; help: () => void }) {
+function useShortcuts(h: { page: (i: number) => void; settings: () => void; sites: () => void; exportExcel: () => void; lock: () => void; help: () => void }) {
   const ref = useRef(h);
   ref.current = h;
   useEffect(() => {
@@ -288,12 +283,6 @@ function useShortcuts(h: { history: (direction: "undo" | "redo") => void; page: 
           e.preventDefault();
           act();
         }
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "z" || key === "y") && !typing(e) && !dialogOpen()) {
-        e.preventDefault();
-        k.history(key === "y" || e.shiftKey ? "redo" : "undo");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !(e.target as HTMLElement | null)?.closest?.(".xterm")) {
@@ -326,6 +315,17 @@ function focusSearch() {
 function UpdateButton() {
   const u = useUpdate();
   if (u.kind !== "available" && u.kind !== "downloading" && u.kind !== "ready") return null;
+  const run = async () => {
+    if (u.kind !== "available") return;
+    const c = getActiveConnection();
+    const ok = await confirmDialog(
+      `Install version ${u.version}?${u.notes ? `\n\n${u.notes.slice(0, 600)}` : ""}\n\nThe app restarts when the update is installed${c ? `; ${c.label} is logged out and disconnected first` : ""}. Your data stays.`,
+      { title: "Update", okText: "Install and restart" },
+    );
+    if (!ok) return;
+    if (c) await c.disconnect();
+    await installUpdate();
+  };
   const label =
     u.kind === "available"
       ? `Update ${u.version}`
@@ -333,7 +333,7 @@ function UpdateButton() {
         ? `Updating${u.total ? ` ${Math.round((u.done / u.total) * 100)}%` : "…"}`
         : "Restarting…";
   return (
-    <button className="update-btn primary" onClick={() => void reviewUpdate()} disabled={u.kind !== "available"} title="A newer version is available">
+    <button className="update-btn primary" onClick={() => void run()} disabled={u.kind !== "available"} title="A newer version is available">
       {label}
     </button>
   );

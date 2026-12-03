@@ -29,7 +29,6 @@ export interface Snapshot {
   key: string;
   at: number;
   reason: string;
-  restoredFrom?: string;
   site: Site;
 }
 
@@ -135,12 +134,12 @@ export class Store {
    * Save a site. The version being replaced is kept as a snapshot first, so every
    * action can be undone and exported later.
    */
-  async saveSite(site: Site, reason: string, opts: { touch?: boolean; restoredFrom?: string; parent?: string | null } = {}): Promise<Site> {
+  async saveSite(site: Site, reason: string, opts: { touch?: boolean } = {}): Promise<Site> {
     const prev = await this.site(site.id);
     // Nothing changed: no new version (History only lists real changes).
     if (prev && JSON.stringify(prev.diagramPositions ?? {}) === JSON.stringify(site.diagramPositions ?? {}) && JSON.stringify(prev.tables) === JSON.stringify(site.tables) && JSON.stringify(prev.info) === JSON.stringify(site.info)) return prev;
-    const snapshot = prev ? await this.snapshot(prev, reason, opts.restoredFrom) : undefined;
-    const next = { ...site, historyParent: opts.parent !== undefined ? opts.parent : (snapshot ?? null), historyBranch: opts.restoredFrom ?? snapshot ?? null, updatedAt: opts.touch === false ? site.updatedAt : Date.now() };
+    if (prev) await this.snapshot(prev, reason);
+    const next = { ...site, updatedAt: opts.touch === false ? site.updatedAt : Date.now() };
     await this.kv.set(`site:${site.id}`, await this.vault.encrypt(next));
     await this.prune(site.id);
     return next;
@@ -159,13 +158,12 @@ export class Store {
   }
 
   // ------------------------------------------------------------ history
-  private async snapshot(site: Site, reason: string, restoredFrom?: string): Promise<string> {
+  private async snapshot(site: Site, reason: string): Promise<void> {
     // Strictly increasing keys, so the order stays right within one millisecond.
     const at = Math.max(Date.now(), lastSnapshotAt + 1);
     lastSnapshotAt = at;
     const key = `hist:${site.id}:${String(at).padStart(15, "0")}`;
-    await this.kv.set(key, await this.vault.encrypt({ at, reason, site, restoredFrom }));
-    return key;
+    await this.kv.set(key, await this.vault.encrypt({ at, reason, site }));
   }
 
   async history(siteId: string): Promise<Snapshot[]> {
@@ -181,28 +179,14 @@ export class Store {
   }
 
   /** Put a snapshot back (the current version is snapshotted first). */
-  async restore(snap: Snapshot, reason = `Before restoring the version from ${new Date(snap.at).toLocaleString()}`): Promise<Site> {
+  async restore(snap: Snapshot): Promise<Site> {
     const cur = await this.site(snap.site.id);
-    const restored = { ...snap.site, exportedAt: cur ? cur.exportedAt : snap.site.exportedAt };
+    const restored = { ...snap.site, exportedAt: cur?.exportedAt ?? snap.site.exportedAt };
     if (!cur) {
       await this.kv.set(`site:${restored.id}`, await this.vault.encrypt({ ...restored, updatedAt: Date.now() }));
       return restored;
     }
-    let parent = snap.site.historyParent;
-    if (reason === "Undo" && parent === undefined && snap.key) {
-      const older = (await this.kv.keys(`hist:${snap.site.id}:`)).filter(key => key < snap.key).sort();
-      parent = older.at(-1) ?? null;
-    }
-    return this.saveSite(restored, reason, { restoredFrom: snap.key || undefined, parent: reason === "Undo" ? parent ?? null : undefined });
-  }
-
-  async clearHistory(id: string): Promise<void> {
-    const site = await this.site(id);
-    if (!site) throw new Error("Site no longer exists.");
-    const previous = await this.kv.keys(`hist:${id}:`);
-    const key = await this.snapshot({ ...site, historyParent: null, historyBranch: null }, "History cleanup");
-    await this.kv.set(`site:${id}`, await this.vault.encrypt({ ...site, historyParent: key, historyBranch: key }));
-    for (const entry of previous) await this.kv.del(entry);
+    return this.saveSite(restored, `Before restoring the version from ${new Date(snap.at).toLocaleString()}`);
   }
 
   private async prune(siteId?: string): Promise<void> {

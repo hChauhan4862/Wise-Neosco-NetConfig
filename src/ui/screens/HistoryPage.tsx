@@ -28,7 +28,6 @@ function describe(before: Site, after: Site): { lines: string[]; diffs: TableDif
         }
     }
   }
-  if (JSON.stringify(before.diagramPositions ?? {}) !== JSON.stringify(after.diagramPositions ?? {})) lines.push("Diagram layout changed");
   return { lines, diffs };
 }
 
@@ -43,12 +42,10 @@ export function HistoryPage() {
   const site = app.site!;
   const [list, setList] = useState<Snapshot[] | null>(null);
 
+  const load = async () => setList(await app.store.history(site.id));
   useEffect(() => {
-    setList(null);
-    let current = true;
-    void app.store.history(site.id).then(entries => { if (current) setList(entries); }).catch(error => app.toast(String(error), "error"));
-    return () => { current = false; };
-  }, [site.id, site.updatedAt, site.historyParent]); // eslint-disable-line react-hooks/exhaustive-deps
+    void load();
+  }, [site.id, site.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each version holds the data BEFORE its action; the data AFTER it is the next newer
   // version (or the current data). Their difference is what that action changed.
@@ -62,33 +59,14 @@ export function HistoryPage() {
     [list, site],
   );
 
-  const treeRows = useMemo(() => {
-    const versions = new Map(rows.map(row => [row.s.key, row]));
-    const children = new Map<string | null, typeof rows>();
-    rows.forEach((row, i) => {
-      const parent = row.s.restoredFrom ?? (row.s.site.historyBranch === undefined ? rows[i + 1]?.s.key : row.s.site.historyBranch);
-      const key = parent && versions.has(parent) && parent < row.s.key ? parent : null;
-      const siblings = children.get(key) ?? [];
-      siblings.push(row);
-      children.set(key, siblings);
-    });
-    const result: (typeof rows[number] & { depth: number })[] = [];
-    const stack = (children.get(null) ?? []).map(row => ({ ...row, depth: 0 })).reverse();
-    while (stack.length) {
-      const row = stack.pop()!;
-      result.push(row);
-      for (const child of [...(children.get(row.s.key) ?? [])].reverse()) stack.push({ ...child, depth: row.depth + 1 });
-    }
-    return result;
-  }, [rows]);
-
   const restore = async (s: Snapshot) => {
     const t = totals(diffTables(site.tables, s.site.tables));
     const n = t.new + t.changed + t.deleted;
     const what = n === 0 ? "It has the same rows as now." : `Compared with now: ${t.new} row(s) come back, ${t.changed} change, ${t.deleted} go away.`;
     if (!(await confirmDialog(`Restore ${site.info.name} as it was on ${new Date(s.at).toLocaleString()}? ${what} The current version is kept in History.`, { title: "Restore", okText: "Restore" }))) return;
     try {
-      await app.restoreVersion(s);
+      await app.store.restore(s);
+      await app.reload();
       app.toast("Restored.");
     } catch (e) {
       app.toast((e as Error).message, "error");
@@ -102,7 +80,7 @@ export function HistoryPage() {
       <header className="page-head">
         <p className="muted">
           Before every change the data is saved as a version, so each action can be undone. The last {app.settings.historyLimit} versions of {site.info.name} are kept
-          (Settings). Connecting to or reading a device never changes the data.
+          (Settings). Connecting to or reading a switch never changes the data.
         </p>
       </header>
       <div className="table-wrap">
@@ -128,12 +106,11 @@ export function HistoryPage() {
                 <button onClick={() => void app.exportSite(site)}>Export</button>
               </td>
             </tr>
-            {treeRows.map(({ s, lines, t, depth }) => (
+            {rows.map(({ s, lines, t }) => (
               <tr key={s.key}>
                 <td style={{ whiteSpace: "nowrap" }}>{new Date(s.at).toLocaleString()}</td>
-                <td className="hist-reason" style={{ paddingInlineStart: 10 + Math.min(depth, 12) * 12 }}>
-                  {depth > 0 && <span className="muted" aria-hidden>↳ </span>}{actionText(s.reason)}
-                  {s.restoredFrom && <div className="muted small">From {list?.find(entry => entry.key === s.restoredFrom) ? new Date(Number(s.restoredFrom.split(":").at(-1))).toLocaleString() : "an older version"}</div>}
+                <td className="hist-reason">
+                  {actionText(s.reason)}
                 </td>
                 <td>
                   {lines.length === 0 ? (
@@ -165,7 +142,7 @@ export function HistoryPage() {
                   <button onClick={() => void app.exportSite(s.site, { asOf: s.at, suffix: "_history" })} title="Excel of the data before this action">
                     Export
                   </button>
-                  <button disabled={s.reason === "History cleanup"} onClick={() => void restore(s)} title="Go back to the data before this action">
+                  <button onClick={() => void restore(s)} title="Go back to the data before this action">
                     Restore
                   </button>
                 </td>

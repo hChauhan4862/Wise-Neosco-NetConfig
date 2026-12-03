@@ -258,10 +258,6 @@ export type DiagramPositions = Record<string, { x: number; y: number }>;
 
 export interface Site {
   diagramPositions?: DiagramPositions;
-  /** Previous state for undo. */
-  historyParent?: string | null;
-  /** Branch point in the History tree after a restore. */
-  historyBranch?: string | null;
   id: string;
   info: SiteInfo;
   tables: Tables;

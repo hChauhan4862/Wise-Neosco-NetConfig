@@ -352,27 +352,3 @@ describe("history default", () => {
     expect((await store.settings()).historyLimit).toBe(10);
   });
 });
-
-describe("history branches", () => {
-  it("retains both branches after restoring, supports stepping backward, and leaves a cleanup entry", async () => {
-    const store = await Store.setup(idbKV(new IDBFactory()), "master-pass-1", 1000);
-    const start = await store.saveSite(newSite("Start"), "New site");
-    const a = await store.saveSite({ ...start, info: { ...start.info, name: "A" } }, "Edit A");
-    const b = await store.saveSite({ ...a, info: { ...a.info, name: "B" } }, "Edit B");
-    const history = await store.history(start.id);
-    const restored = await store.restore(history[1]);
-    expect(restored.info.name).toBe("Start");
-    expect(restored.historyBranch).toBe(history[1].key);
-    const c = await store.saveSite({ ...restored, info: { ...restored.info, name: "C" } }, "Edit C");
-    const list = await store.history(start.id);
-    expect(list[0].site.historyBranch).toBe(history[1].key);
-    expect(list[1]).toMatchObject({ restoredFrom: history[1].key, site: { info: b.info } });
-    const undone = await store.restore(list.find(entry => entry.key === c.historyParent)!, "Undo");
-    expect(undone.info.name).toBe("Start");
-    const [redo] = await store.history(start.id);
-    expect((await store.restore(redo, "Redo")).info.name).toBe("C");
-    await store.clearHistory(start.id);
-    expect((await store.history(start.id)).map(entry => entry.reason)).toEqual(["History cleanup"]);
-    expect((await store.site(start.id))?.info.name).toBe("C");
-  });
-});

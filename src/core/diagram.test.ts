@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleSite } from "./sample";
-import { changeCable, diagramLayout, devicePorts, endpointId, relatedDevices } from "./diagram";
+import { changeCable, diagramLayout, devicePorts, endpointId } from "./diagram";
 
 describe("inventory diagram", () => {
   it("draws all devices and traces the gate camera through its actual uplink", () => {
@@ -21,11 +21,6 @@ describe("inventory diagram", () => {
     const moved = diagramLayout(tables, { [endpointId("CAM-001")]: { x: 150, y: 280 } });
     const camera = moved.nodes.find((n) => n.id === endpointId("CAM-001"))!;
     expect(camera.y - moved.cards[camera.card].y).toBe(280);
-  });
-  it("follows ancestors and descendants without following sibling branches", () => {
-    const layout = diagramLayout(sampleSite().tables);
-    expect(relatedDevices(layout, "access-2")).toEqual(new Set(["access-2", "core-l3", endpointId("CAM-001"), endpointId("CAM-002")]));
-    expect(relatedDevices(layout, endpointId("CAM-001"))).toEqual(new Set([endpointId("CAM-001"), "access-2", "core-l3"]));
   });
   it("uses model ports and preserves port configuration when changing a cable", () => {
     const { tables } = sampleSite();

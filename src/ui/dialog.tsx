@@ -12,8 +12,7 @@ interface Request {
   okText: string;
   danger: boolean;
   /** Prompt mode: the text the user must type, or "" for free text. */
-  notes?: string;
-  input: { expect?: string; placeholder?: string; secret?: boolean } | null;
+  input: { expect?: string; placeholder?: string } | null;
   resolve: (v: string | boolean | null) => void;
 }
 
@@ -39,19 +38,14 @@ function close(v: string | boolean | null) {
   r?.resolve(v);
 }
 
-export async function confirmDialog(message: string, opts: { title?: string; okText?: string; danger?: boolean; notes?: string } = {}): Promise<boolean> {
-  return (await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "OK", danger: !!opts.danger, notes: opts.notes, input: null })) === true;
+export async function confirmDialog(message: string, opts: { title?: string; okText?: string; danger?: boolean } = {}): Promise<boolean> {
+  return (await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "OK", danger: !!opts.danger, input: null })) === true;
 }
 
 /** Ask the user to type `expect` exactly (e.g. ERASE or a site name). */
 export async function typeToConfirm(message: string, expect: string, opts: { title?: string; okText?: string } = {}): Promise<boolean> {
   const v = await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "Delete", danger: true, input: { expect, placeholder: expect } });
   return v === expect;
-}
-
-export async function confirmPassword(message: string, title: string): Promise<string | null> {
-  const value = await open({ title, message, okText: "Confirm", danger: true, input: { secret: true, placeholder: "App password" } });
-  return typeof value === "string" ? value : null;
 }
 
 export function DialogHost() {
@@ -70,8 +64,8 @@ export function DialogHost() {
     setTimeout(() => (r?.input ? inp.current?.focus() : ok.current?.focus()), 0);
   }, [r?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) return null;
-  const blocked = r.input?.secret ? !text : !!r.input?.expect && text !== r.input.expect;
-  const done = () => { close(r.input ? text : true); setText(""); };
+  const blocked = !!r.input?.expect && text !== r.input.expect;
+  const done = () => close(r.input ? text : true);
   return (
     <div className="modal-back dialog-back" onMouseDown={(e) => e.target === e.currentTarget && close(r.input ? null : false)}>
       <form
@@ -86,7 +80,6 @@ export function DialogHost() {
       >
         <h3 id="dlg-title">{r.title}</h3>
         <p className="dialog-msg">{r.message}</p>
-        {r.notes !== undefined && <div className="update-notes" aria-label="Release notes" tabIndex={0}>{r.notes || "No release notes provided."}</div>}
         {r.input && (
           <label>
             {r.input.expect && (
@@ -94,7 +87,7 @@ export function DialogHost() {
                 Type <b>{r.input.expect}</b> to confirm
               </span>
             )}
-            <input aria-label={r.input.secret ? "App password" : undefined} type={r.input.secret ? "password" : "text"} ref={inp} value={text} onChange={(e) => setText(e.target.value)} placeholder={r.input.placeholder} autoComplete="off" />
+            <input ref={inp} value={text} onChange={(e) => setText(e.target.value)} placeholder={r.input.placeholder} autoComplete="off" />
           </label>
         )}
         <div className="actions">

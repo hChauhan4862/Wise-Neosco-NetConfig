@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Store, type Snapshot, type Settings } from "../core/store";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Store, type Settings } from "../core/store";
 import type { Site } from "../core/schema";
 import { validate, type Issue } from "../core/validate";
 import { topologySvg } from "./topoImage";
@@ -19,11 +19,6 @@ export interface AppState {
   /** Save the site; the previous version is snapshotted first with `reason`. */
   /** `backedUp`: the result is already in an Excel file (e.g. the file just imported), so no export reminder. */
   saveSite(site: Site, reason: string, opts?: { backedUp?: boolean }): Promise<Site>;
-  canUndo: boolean;
-  canRedo: boolean;
-  stepHistory(direction: "undo" | "redo"): Promise<void>;
-  restoreVersion(snapshot: Snapshot): Promise<void>;
-  clearHistory(id: string): Promise<void>;
   selectSite(id: string): Promise<void>;
   reload(): Promise<void>;
   exportSite(site: Site, opts?: { asOf?: number; suffix?: string }): Promise<void>;
@@ -99,24 +94,10 @@ export function AppProvider({
 
   const issues = useMemo(() => (site ? validate(site.tables) : []), [site]);
 
-  // Navigation is per site. History remains available independently of these session redo choices.
-  const redo = useRef(new Map<string, Snapshot[]>());
-  const historyBusy = useRef(false);
-  const [canUndo, setCanUndo] = useState(false);
-  useEffect(() => {
-    let current = true;
-    setCanUndo(false);
-    if (site) void store.history(site.id).then(list => {
-      if (current) setCanUndo(list.some(entry => entry.reason !== "History cleanup" && (site.historyParent === undefined || entry.key === site.historyParent)));
-    }).catch(() => undefined);
-    return () => { current = false; };
-  }, [site, store]);
-
   const saveSite = useCallback(
     async (s: Site, reason: string, opts: { backedUp?: boolean } = {}) => {
       debug("data", `Save ${s.info.name}: ${reason}${opts.backedUp ? " (already in Excel)" : ""}`);
       let saved = await store.saveSite(s, reason);
-      if (saved.historyParent !== s.historyParent) redo.current.delete(s.id);
       if (opts.backedUp) saved = await store.markExported(saved);
       setSites((list) => {
         const rest = list.filter((x) => x.id !== saved.id);
@@ -126,42 +107,6 @@ export function AppProvider({
     },
     [store],
   );
-
-  const restoreVersion = async (snapshot: Snapshot) => {
-    redo.current.delete(snapshot.site.id);
-    await store.restore(snapshot);
-    await reload();
-  };
-
-  const clearHistory = async (id: string) => {
-    await store.clearHistory(id);
-    redo.current.delete(id);
-    await reload();
-  };
-
-  const stepHistory = async (direction: "undo" | "redo") => {
-    if (!site || historyBusy.current) return;
-    historyBusy.current = true;
-    try {
-      const list = await store.history(site.id);
-      const forward = redo.current.get(site.id) ?? [];
-      const previous = site.historyParent === undefined ? list[0] : list.find(s => s.key === site.historyParent);
-      const snapshot = direction === "undo" ? previous : forward.at(-1);
-      if (!snapshot || snapshot.reason === "History cleanup") return;
-      await store.restore(snapshot, direction === "undo" ? "Undo" : "Redo");
-      if (direction === "undo") {
-        const saved = (await store.history(site.id))[0];
-        if (saved?.reason === "Undo" && saved.restoredFrom === snapshot.key) redo.current.set(site.id, [...forward, saved]);
-      } else {
-        redo.current.set(site.id, forward.slice(0, -1));
-      }
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      historyBusy.current = false;
-    }
-  };
 
   const selectSite = useCallback(
     async (id: string) => {
@@ -210,7 +155,7 @@ export function AppProvider({
   if (!settings) return <div className="boot">Loading…</div>;
 
   return (
-    <Ctx.Provider value={{ store, settings, sites, site, issues, setSettings, saveSite, canUndo, canRedo: !!site && !!redo.current.get(site.id)?.length, stepHistory, restoreVersion, clearHistory, selectSite, reload, exportSite, lock: onLock, toast }}>
+    <Ctx.Provider value={{ store, settings, sites, site, issues, setSettings, saveSite, selectSite, reload, exportSite, lock: onLock, toast }}>
       {children}
     </Ctx.Provider>
   );

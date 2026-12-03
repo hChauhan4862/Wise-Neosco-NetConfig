@@ -1,18 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { devicePorts, diagramLayout, relatedDevices } from "../../core/diagram";
+import { diagramLayout } from "../../core/diagram";
 import { DiagramInspector } from "../components/DiagramInspector";
 import { NODE_H, NODE_W, type Layout } from "../../core/topoLayout";
-import { TABLE, normKey, rowKey, type Row } from "../../core/schema";
+import { normKey } from "../../core/schema";
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
 import { useFlag, useParam } from "../url";
-import { PAD, ROLE_COLOR, TOPO_DARK, TOPO_LIGHT, TopologySvg, svgToPng, type TopoPalette, type DiagramView } from "../components/TopologySvg";
+import { PAD, ROLE_COLOR, TOPO_DARK, TOPO_LIGHT, TopologySvg, svgToPng, type TopoPalette } from "../components/TopologySvg";
 import { useDark } from "../theme";
 import { dialogOpen, typing } from "../shortcuts";
-import { connectionMark, useInventoryConnection } from "../connection";
-import { RowEditor } from "../components/RowEditor";
-import { useSuggestions } from "../components/suggest";
-import { cascadeRename } from "../../core/lists";
 import { topologySvg } from "../topoImage";
 
 interface View {
@@ -54,57 +50,13 @@ export function TopologyPage() {
   const palette = useDark() ? TOPO_DARK : TOPO_LIGHT;
 
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const layout = useMemo(() => diagramLayout(site.tables, site.diagramPositions, location), [site.tables, site.diagramPositions, location]);
+  const locations = useMemo(
+    () => [...new Set([...site.tables.switches, ...site.tables.endpoints].map((r) => String(r.location || "(no location)")))],
+    [site.tables],
+  );
   const [port, setPort] = useState("");
   const [arrange, setArrange] = useState(false);
-  const [mode, setMode] = useState<DiagramView>("details");
-  const [compact, setCompact] = useState(false);
-  const [relation, setRelation] = useState(false);
-  const [kind, setKind] = useState("");
-  const [model, setModel] = useState("");
-  const [onlyConnected, setOnlyConnected] = useState(false);
-  const [editor, setEditor] = useState<{ table: "switches" | "endpoints" | "locations"; row: Row | null } | null>(null);
-  const suggestions = useSuggestions(site.tables);
-  const connection = useInventoryConnection(site.id);
-  const baseLayout = useMemo(() => diagramLayout(site.tables, site.diagramPositions, "", { compact, showAreas: true }), [site.tables, site.diagramPositions, compact]);
-  const connectionMarks = useMemo(() => new Map(baseLayout.nodes.flatMap(node => {
-    const mark = node.id.startsWith("endpoint:") ? null : connectionMark(connection, node.sw);
-    return mark ? [[node.id, mark] as const] : [];
-  })), [baseLayout, connection]);
-  const layout = useMemo(() => {
-    const family = relation && selected ? relatedDevices(baseLayout, selected) : null;
-    const nodes = baseLayout.nodes.filter(node =>
-      (!family || family.has(node.id)) &&
-      (!location || baseLayout.cards[node.card].name === location) &&
-      (!kind || node.kind === kind) && (!model || normKey(node.sw.model) === model) &&
-      (!onlyConnected || !connection || connectionMarks.has(node.id)));
-    const ids = new Set(nodes.map(node => node.id));
-    const usedCards = new Set(nodes.map(node => node.card));
-    const cards = baseLayout.cards.filter((card,index) =>
-      (!location || card.name === location) && (usedCards.has(index) || (!family && !kind && !model && (!onlyConnected || !connection))));
-    const edges = baseLayout.edges.filter(edge => ids.has(edge.a) && ids.has(edge.b));
-    if (cards.length === baseLayout.cards.length) return { ...baseLayout, nodes, edges };
-    // Preserve card indices for drag and inspector. Pan and fit use the visible bounds.
-    return { ...baseLayout, nodes, edges, cards };
-  }, [baseLayout, relation, selected, location, kind, model, onlyConnected, connection, connectionMarks]);
-  const locations = baseLayout.cards.map(card => card.name);
-  const kinds = [...new Set(baseLayout.nodes.map(node => node.kind).filter(Boolean))].sort();
-  const models = [...new Map(baseLayout.nodes.filter(n => n.sw.model).map(n => [normKey(n.sw.model), String(n.sw.model)])).entries()].sort((a,b) => a[1].localeCompare(b[1]));
-  const portsByDevice = useMemo(() => mode === "equipment" ? new Map(baseLayout.nodes
-    .filter(n => !n.id.startsWith("endpoint:"))
-    .map(n => [n.id, devicePorts(site.tables, n.sw.name).map(port => port.name)])) : undefined, [mode, baseLayout, site.tables]);
-  const saveEditor = async (row: Row) => {
-    if (!arrange || !editor) return;
-    const {table, row: original} = editor;
-    const change = original ? site.tables[table].map(r => r === original ? row : r) : [...site.tables[table], row];
-    const tables = { ...site.tables, [table]: change };
-    try {
-      await app.saveSite({ ...site, tables: original ? cascadeRename(tables, table, original, row) : tables }, original ? "Before editing an area" : `Before adding to ${TABLE[table].title}`);
-      if (table === "locations" && original && location === original.name) setLocation(String(row.name));
-      setEditor(null);
-    } catch (e) {
-      app.toast((e as Error).message, "error");
-    }
-  };
   const moving = useRef<{ id: string; x: number; y: number; dx: number; dy: number; element: SVGGElement } | null>(null);
   const savePositions = async (diagramPositions: NonNullable<typeof site.diagramPositions>) => {
     try {
@@ -113,13 +65,6 @@ export function TopologyPage() {
       app.toast((e as Error).message, "error");
     }
   };
-  const bounds = useMemo(() => {
-    if (!layout.cards.length || layout.cards.length === baseLayout.cards.length) return null;
-    return layout.cards.reduce((r, card) => ({
-      left: Math.min(r.left, card.x), top: Math.min(r.top, card.y),
-      right: Math.max(r.right, card.x + card.w), bottom: Math.max(r.bottom, card.y + card.h),
-    }), { left: Infinity, top: Infinity, right: 0, bottom: 0 });
-  }, [layout.cards, baseLayout.cards]);
   const W = layout.width + PAD * 2;
   const H = layout.height + PAD * 2 + LEGEND;
 
@@ -180,12 +125,9 @@ export function TopologyPage() {
     if (!el) return viewRef.current;
     // Room at the bottom for the zoom bar, so it never covers the legend.
     const h = el.clientHeight - 64;
-    const width = bounds ? bounds.right - bounds.left + PAD * 2 : W;
-    const height = bounds ? bounds.bottom - bounds.top + PAD * 2 : H;
-    const k = Math.max(Number.EPSILON, Math.min(1.2, (el.clientWidth - 24) / width, (h - 12) / height));
-    return { k, x: (el.clientWidth - width * k) / 2 - (bounds?.left ?? 0) * k,
-      y: Math.max(12, (h - height * k) / 2) - (bounds?.top ?? 0) * k };
-  }, [W, H, bounds]);
+    const k = Math.max(Number.EPSILON, Math.min(1.2, (el.clientWidth - 24) / W, (h - 12) / H));
+    return { k, x: (el.clientWidth - W * k) / 2, y: Math.max(12, (h - H * k) / 2) };
+  }, [W, H]);
   const fit = useCallback(
     (animated = true) => {
       fitted.current = true;
@@ -392,7 +334,7 @@ export function TopologyPage() {
       moving.current = null;
       move.element.style.removeProperty("translate");
       const n = layout.nodes.find((n) => n.id === move.id)!;
-      const c = baseLayout.cards[n.card];
+      const c = layout.cards[n.card];
       if (Math.hypot(move.dx, move.dy) * viewRef.current.k > 4) {
         fitted.current = false;
         void savePositions({ ...site.diagramPositions, [n.id]: { x: Math.max(36, n.x - c.x + move.dx), y: Math.max(36, n.y - c.y + move.dy) } });
@@ -408,8 +350,7 @@ export function TopologyPage() {
       select(edge.a, edge.link.aPort);
       focusNode(edge.a);
     } else {
-      const pickedPort = (e.target as Element).closest("[data-port]")?.getAttribute("data-port") ?? "";
-      select(node ?? null, pickedPort);
+      select(node ?? null);
       if (node && size.w < 760) focusNode(node);
     }
   };
@@ -451,7 +392,6 @@ export function TopologyPage() {
   }, []);
 
   const select = (id: string | null, chosenPort = "") => {
-    if (!id) setRelation(false);
     setSelParam(id ?? "");
     setPort(chosenPort);
   };
@@ -482,24 +422,12 @@ export function TopologyPage() {
     else void wrap.current?.requestFullscreen?.().catch(() => app.toast("Full screen is not available here.", "error"));
   };
 
-  const exportDiagram = async (format: "png" | "pdf") => {
-    const svg = topologySvg(site.tables, `${site.info.name} – diagram`, site.diagramPositions, { mode, compact });
+  const exportPng = async () => {
+    const svg = topologySvg(site.tables, `${site.info.name} – diagram`, site.diagramPositions);
     if (!svg) return;
     try {
       const png = await svgToPng(svg, 2);
-      const name = `${safeName(site.info.name)}_diagram_${fileStamp()}.${format}`;
-      if (format === "png") await saveFile(name, png, "image/png");
-      else {
-        const { jsPDF } = await import("jspdf");
-        const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
-        const width = header.getUint32(16);
-        const height = header.getUint32(20);
-        const scale = Math.min(1120 / width, 790 / height);
-        const pdf = new jsPDF({ orientation: width >= height ? "landscape" : "portrait", unit: "pt",
-          format: [width * scale + 32, height * scale + 32], compress: true });
-        pdf.addImage(png, "PNG", 16, 16, width * scale, height * scale);
-        await saveFile(name, new Uint8Array(pdf.output("arraybuffer")), "application/pdf");
-      }
+      await saveFile(`${safeName(site.info.name)}_diagram_${fileStamp()}.png`, png, "image/png");
     } catch (e) {
       app.toast((e as Error).message, "error");
     }
@@ -548,22 +476,6 @@ export function TopologyPage() {
             <option key={n.id} value={String(n.sw.name)} />
           ))}
         </datalist>
-        <select aria-label="Device type" value={kind} onChange={e => { select(null); fitted.current = true; setKind(e.target.value); }}>
-          <option value="">All types</option>{kinds.map(option => <option key={option}>{option}</option>)}
-        </select>
-        <select aria-label="Device model" value={model} onChange={e => { select(null); fitted.current = true; setModel(e.target.value); }}>
-          <option value="">All models</option>{models.map(([key,name]) => <option key={key} value={key}>{name}</option>)}
-        </select>
-        {connection && <label className="check"><input type="checkbox" checked={onlyConnected} onChange={e => { select(null); setOnlyConnected(e.target.checked); }} /> Connected model</label>}
-        <select aria-label="Diagram view" value={mode} onChange={e => setMode(e.target.value as DiagramView)}>
-          <option value="details">Full information</option><option value="wiring">Wiring</option><option value="equipment">Equipment (3D style)</option>
-        </select>
-        <label className="check"><input type="checkbox" checked={compact} onChange={e => { fitted.current = true; setCompact(e.target.checked); }} /> Compact</label>
-        {selected && <button aria-pressed={relation} onClick={() => {
-          fitted.current = true;
-          if (!relation) { setLocation(""); setKind(""); setModel(""); setOnlyConnected(false); }
-          setRelation(!relation);
-        }}>{relation ? "Show whole site" : "Show related devices"}</button>}
         <label className="check">
           <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Port names on all links
         </label>
@@ -571,27 +483,17 @@ export function TopologyPage() {
         <span className="muted small topo-stats">
           {layout.nodes.length} devices · {linkCount} links{unlinked ? ` · ${unlinked} without a link` : ""}
         </span>
-        <button aria-pressed={arrange} onClick={() => {setArrange(!arrange); setEditor(null);}}>
-          {arrange ? "Done editing" : "Edit diagram"}
+        <button aria-pressed={arrange} onClick={() => setArrange(!arrange)}>
+          {arrange ? "Finish arranging" : "Arrange devices"}
         </button>
         {arrange && !!Object.keys(site.diagramPositions ?? {}).length && (
           <button onClick={() => void savePositions({})}>Restore automatic layout</button>
         )}
-        {arrange && <>
-          <select aria-label="Add to diagram" value="" onChange={e => {
-            const table = e.target.value as "switches" | "endpoints" | "locations";
-            if (table) setEditor({table, row:null});
-          }}>
-            <option value="">Add…</option><option value="switches">Managed device</option><option value="endpoints">Endpoint</option><option value="locations">Area</option>
-          </select>
-          {site.tables.locations.some(row => row.name === location) && <button onClick={() => setEditor({table:"locations",row:site.tables.locations.find(row => row.name === location)!})}>Edit area</button>}
-        </>}
-        <button onClick={() => void exportDiagram("png")}>Export PNG</button>
-        <button onClick={() => void exportDiagram("pdf")}>Export PDF</button>
+        <button onClick={() => void exportPng()}>Export PNG</button>
       </div>
       <div className={`topo-wrap${full ? " is-full" : ""}`} ref={wrap}>
-        {layout.cards.length === 0 ? (
-          <div className="empty">No areas or devices match this view.</div>
+        {layout.nodes.length === 0 ? (
+          <div className="empty">No devices in this view. Add a switch or endpoint in Inventory.</div>
         ) : (
           <div
             ref={canvasRef}
@@ -611,9 +513,6 @@ export function TopologyPage() {
             <div ref={stageRef} className="topo-stage" style={{ width: W, height: H }}>
               <TopologySvg
                 layout={layout}
-                mode={mode}
-                portsByDevice={portsByDevice}
-                connectionMarks={connectionMarks}
                 hover={selected ? null : hover}
                 selected={selected}
                 port={port}
@@ -625,7 +524,7 @@ export function TopologyPage() {
             </div>
           </div>
         )}
-        {layout.cards.length > 0 && (
+        {layout.nodes.length > 0 && (
           <>
             <div className="topo-hint muted small">
               Pinch or scroll to zoom · drag or two-finger swipe to move · double-click a device to zoom to it · <kbd>?</kbd> keys
@@ -652,7 +551,7 @@ export function TopologyPage() {
               <button
                 onClick={() => {
                   select(null);
-                  setLocation(""); setKind(""); setModel(""); setOnlyConnected(false);
+                  setLocation("");
                   fit();
                 }}
                 title="Fit everything (0)"
@@ -675,7 +574,6 @@ export function TopologyPage() {
         {sel && (
           <DiagramInspector
             key={site.id + sel.id}
-            editable={arrange}
             device={sel.sw}
             endpoint={sel.id.startsWith("endpoint:")}
             port={port}
@@ -693,9 +591,6 @@ export function TopologyPage() {
           />
         )}
       </div>
-      {arrange && editor && <RowEditor key={editor.table} def={TABLE[editor.table]} row={editor.row}
-        existing={new Set(site.tables[editor.table].filter(row => row !== editor.row).map(row => rowKey(TABLE[editor.table], row)))}
-        suggest={suggestions} onClose={() => setEditor(null)} onSave={row => void saveEditor(row)} />}
     </section>
   );
 }
