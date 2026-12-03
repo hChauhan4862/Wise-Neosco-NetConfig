@@ -2391,3 +2391,72 @@ ins {
 }
 .clock-zone .clock-zone-toggle:checked { background: var(--accent); color: var(--surface); }
 .clock-zone-toggle:checked::before { transform: translateX(12px); }
+
+/* Connected device marks: green = the connected device, dark grey = chosen in Connect
+   instead, grey = same model. */
+:root {
+  --mark-connected: #22a55b;
+  --mark-chosen: #4b5563;
+  --mark-same: #a3aab5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mark-connected: #3ccf7c;
+    --mark-chosen: #c3cad5;
+    --mark-same: #6b7380;
+  }
+}
+:root[data-theme="dark"] {
+  --mark-connected: #3ccf7c;
+  --mark-chosen: #c3cad5;
+  --mark-same: #6b7380;
+}
+.mark-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+  background: var(--mark-same);
+}
+.mark-dot.connected {
+  background: var(--mark-connected);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mark-connected) 25%, transparent);
+}
+.mark-dot.chosen {
+  background: var(--mark-chosen);
+}
+.mark-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.mark-filter[aria-pressed="true"] {
+  border-color: var(--mark-connected);
+  background: color-mix(in srgb, var(--mark-connected) 12%, var(--surface));
+}
+.connected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex: none;
+  max-width: 180px;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.connected-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .connected-name {
+    display: none;
+  }
+  .connected-chip .mark-dot {
+    margin: 0;
+  }
+}

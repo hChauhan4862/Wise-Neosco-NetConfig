@@ -17,13 +17,12 @@ import {
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
 import { getParam, setParams, useFlag, useParam } from "../url";
-import { setActiveConnection } from "../connection";
+import { canBe, setActiveConnection, setConnected, useConnected } from "../connection";
+import { MarkDot } from "../components/MarkDot";
 import { Terminal, type TerminalHandle } from "../components/Terminal";
 import { CLEAR_KEY } from "../shortcuts";
 import { DeviceConfigPanel, type DeviceInfo } from "../components/DeviceConfigPanel";
-import { sameModel } from "../../core/config/compare";
 import { debug } from "../../platform/debuglog";
-import { familyOf } from "../../core/config/intended";
 
 type Method = "serial" | "ssh" | "telnet";
 type Status = { kind: "idle" | "busy" | "ok" | "warn" | "error" | "closed"; text: string };
@@ -430,14 +429,24 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
   // name, model, location or IP (every word must match somewhere).
   const [find, setFind] = useState("");
   /** Can this inventory switch be the connected one? Same model (or, without a model, same command family). */
-  const fits = useCallback(
-    (sw: Row) => {
-      if (!device) return false;
-      if (device.model && sw.model) return sameModel(device.model, String(sw.model));
-      return familyOf(sw.model) === device.family;
-    },
-    [device],
-  );
+  const fits = useCallback((sw: Row) => !!device && canBe(device, sw), [device]);
+  // Which inventory switch the device is, for the marks on every page.
+  const identified = useMemo(() => {
+    if (!device || !link) return null;
+    const ok = switches.filter(fits);
+    const sn = device.serial?.trim().toUpperCase();
+    const bySerial = sn ? ok.find((x) => x.serial && String(x.serial).trim().toUpperCase() === sn) : undefined;
+    if (bySerial) return { name: String(bySerial.name), by: "serial number" as const };
+    const byHost = device.hostname ? ok.find((x) => normKey(x.name) === normKey(device.hostname)) : undefined;
+    return byHost ? { name: String(byHost.name), by: "hostname" as const } : null;
+  }, [device, link, switches, fits]);
+  useEffect(() => {
+    if (!device || !link) return setConnected(null);
+    const chosen = switchName && normKey(switchName) !== normKey(identified?.name) ? switchName : null;
+    setConnected({ siteId: site.id, model: device.model, family: device.family, identified: identified?.name ?? null, by: identified?.by ?? null, chosen });
+  }, [device, link, identified, switchName, site.id]);
+  useEffect(() => () => setConnected(null), []);
+  const conn = useConnected(site.id);
   const groups = useMemo(() => {
     type Item = { name: string; model: string; location: string; ip: string; role: string; fits: boolean; match: string };
     const rows: Item[] = switches
@@ -561,7 +570,10 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
                     }
                     aria-current={active ? "true" : undefined}
                   >
-                    <span className="side-name">{s.name}</span>
+                    <span className="side-name">
+                      <MarkDot c={conn} sw={{ name: s.name, model: s.model }} />
+                      {s.name}
+                    </span>
                     <span className="side-model">
                       {s.model || "model?"}
                       {s.match && <span className="side-match"> · {s.match}</span>}

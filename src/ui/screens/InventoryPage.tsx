@@ -4,6 +4,8 @@ import { DEFAULT_CREDENTIAL, TABLES, TABLE, cellText, rowKey, type Row, type Tab
 import { useApp } from "../state";
 import { RowEditor } from "../components/RowEditor";
 import type { Issue } from "../../core/validate";
+import { MarkDot, MarkFilter } from "../components/MarkDot";
+import { markOf, useConnected } from "../connection";
 import { OverviewTree } from "../components/OverviewTree";
 import { useSuggestions } from "../components/suggest";
 import { setParams, useFlag, useParam } from "../url";
@@ -23,6 +25,9 @@ export function InventoryPage() {
   const setTab = (t: Tab) => setParams({ tab: t === "overview" ? null : t, q: null, only: null });
   const [query, setQuery] = useParam("q", "");
   const [onlyProblems, setOnlyProblems] = useFlag("only", false);
+  const conn = useConnected(site.id);
+  const [onlyConn, setOnlyConn] = useFlag("conn", false);
+  const connRows = conn ? site.tables.switches.filter((r) => markOf(conn, r)).length : 0;
   const [editing, setEditing] = useState<{ table: TableId; row: Row | null } | null>(null);
   const [showPw, setShowPw] = useState(false);
   const tableTab: TableId = tab === "overview" ? "switches" : tab;
@@ -39,6 +44,7 @@ export function InventoryPage() {
 
   const visible = rows.filter((r) => {
     if (onlyProblems && !byRow.has(rowKey(def, r))) return false;
+    if (onlyConn && conn && tableTab === "switches" && !markOf(conn, r)) return false;
     if (!query) return true;
     const q = query.toLowerCase();
     return def.columns.some((c) => c.type !== "password" && cellText(c, r[c.key]).toLowerCase().includes(q));
@@ -180,6 +186,7 @@ export function InventoryPage() {
         <label className="check">
           <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only rows with problems
         </label>
+        {tableTab === "switches" && <MarkFilter c={conn} on={onlyConn} set={setOnlyConn} count={connRows} />}
         {tab === "credentials" && (
           <label className="check">
             <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} /> Show passwords
@@ -224,6 +231,7 @@ export function InventoryPage() {
                     const v = cellText(c, r[c.key]);
                     return (
                       <td key={c.key} className={ci.length ? (ci.some((i) => i.severity === "error") ? "cell-bad" : "cell-warn") : ""} title={ci.map((i) => i.message).join("\n")}>
+                        {tableTab === "switches" && c.key === "name" && <MarkDot c={conn} sw={r} />}
                         {c.type === "password" && v && !showPw ? "••••••" : v}
                         {c.key === "reset" && r.reset === true && " ★"}
                       </td>

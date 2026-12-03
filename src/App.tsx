@@ -19,7 +19,7 @@ import { ShortcutsDialog } from "./ui/components/Shortcuts";
 import { installUpdate, useStartupUpdateCheck, useUpdate } from "./ui/updates";
 import { useParam } from "./ui/url";
 import { DialogHost, confirmDialog } from "./ui/dialog";
-import { getActiveConnection } from "./ui/connection";
+import { getActiveConnection, markText, useConnected } from "./ui/connection";
 import { CliSession } from "./core/cli/session";
 import { debug } from "./platform/debuglog";
 
@@ -205,6 +205,7 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
               <option value={MANAGE_SITES}>Manage sites…</option>
             </select>
           </label>
+          {site && page !== "connect" && <ConnectedChip siteId={site.id} onGo={() => go("connect")} />}
           {site && page !== "sites" && <UndoRedo />}
           <UpdateButton />
           <ProfileMenu onSettings={()=>go("settings")} onHelp={()=>setHelp(true)} onLogout={logout} />
@@ -322,6 +323,21 @@ function useShortcuts(h: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+}
+
+/** Which device the console is connected to, from any page. */
+function ConnectedChip({ siteId, onGo }: { siteId: string; onGo: () => void }) {
+  const c = useConnected(siteId);
+  if (!c) return null;
+  const name = c.chosen ?? c.identified;
+  const mark = c.chosen ? "chosen" : c.identified ? "connected" : "same";
+  const text = name ?? c.model ?? "Device";
+  return (
+    <button className="connected-chip" onClick={onGo} title={c.chosen || c.identified ? markText(c, mark) : `Connected to a ${c.model ?? "device"}: not matched to an inventory switch yet`}>
+      <span className={`mark-dot ${mark}`} aria-hidden />
+      <span className="connected-name">{text}</span>
+    </button>
+  );
 }
 
 /** Undo / redo of the open site, named after the step they take. */

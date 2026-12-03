@@ -4,6 +4,9 @@ import { TABLE, rowKey, type Row, type TableId, type Tables } from "../../core/s
 import type { Issue } from "../../core/validate";
 import { vlanNames } from "./suggest";
 import { setParams, useFlag, useParam } from "../url";
+import { MarkDot, MarkFilter } from "./MarkDot";
+import { markOf, useConnected } from "../connection";
+import { useApp } from "../state";
 
 /** Location ▸ Switch ▸ Port ▸ Device, collapsible, searchable, click to edit. */
 export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issues: Issue[]; onEdit: (t: TableId, r: Row) => void }) {
@@ -12,6 +15,9 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
   const [open, setOpen] = useState<Set<string>>(() => new Set(tree.map((l) => `L:${l.name}`)));
   const [query, setQuery] = useParam("oq", "");
   const [hideEmptyPorts, setHideEmptyPorts] = useFlag("unused", false);
+  const conn = useConnected(useApp().site?.id);
+  const [onlyConn, setOnlyConn] = useFlag("conn", false);
+  const connCount = conn ? tables.switches.filter((r) => markOf(conn, r)).length : 0;
 
   const issueCount = useMemo(() => {
     const m = new Map<string, { e: number; w: number }>();
@@ -99,7 +105,10 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         sk,
         1,
         [
-          <b>{String(s.sw.name)}</b>,
+          <b>
+            <MarkDot c={conn} sw={s.sw} />
+            {String(s.sw.name)}
+          </b>,
           String(s.sw.role ?? "Switch"),
           String(s.sw.model ?? ""),
           vlanText(s.sw.mgmtVlan),
@@ -173,7 +182,12 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         { kind: "dev", onClick: () => onEdit("endpoints", e) },
       );
   };
-  for (const l of tree) renderLoc(l);
+  // Connected filter: only the switches the connected device can be, without loose devices.
+  const shownTree =
+    onlyConn && conn
+      ? tree.map((l) => ({ ...l, loose: [], switches: l.switches.filter((x) => markOf(conn, x.sw)) })).filter((l) => l.switches.length)
+      : tree;
+  for (const l of shownTree) renderLoc(l);
 
   const empty = tables.switches.length + tables.endpoints.length === 0;
   return (
@@ -184,6 +198,7 @@ export function OverviewTree({ tables, issues, onEdit }: { tables: Tables; issue
         <label className="check">
           <input type="checkbox" checked={hideEmptyPorts} onChange={(e) => setHideEmptyPorts(e.target.checked)} /> Hide unused ports
         </label>
+        <MarkFilter c={conn} on={onlyConn} set={setOnlyConn} count={connCount} />
         <span className="grow" />
         <button onClick={expandAll}>Expand all</button>
         <button onClick={() => setOpen(new Set())}>Collapse all</button>
