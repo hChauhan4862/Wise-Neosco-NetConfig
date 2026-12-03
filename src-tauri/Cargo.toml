@@ -1,6 +1,6 @@
 [package]
 name = "wise-neosco-netconfig"
-version = "1.1.2"
+version = "1.1.3"
 description = "Wise Neosco NetConfig"
 license = "MIT"
 repository = "https://github.com/hChauhan4862/wise-neosco-netconfig"
