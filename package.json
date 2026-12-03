@@ -26,8 +26,10 @@
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "exceljs": "4.4.0",
+    "jspdf": "4.2.1",
     "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "react-dom": "19.2.0",
+    "svg2pdf.js": "2.8.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

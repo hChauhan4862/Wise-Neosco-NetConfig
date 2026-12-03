@@ -15,7 +15,17 @@ export function DiagramInspector({
   onSelect,
   onClose,
   onFocus,
+  editing,
+  line,
+  onLine,
+  onDelete,
 }: {
+  /** Edit mode: the device and its cables can be changed. Otherwise read only. */
+  editing: boolean;
+  /** The "parents and children" view of this device is on. */
+  line: boolean;
+  onLine: () => void;
+  onDelete: () => void;
   device: Row;
   endpoint: boolean;
   port: string;
@@ -101,11 +111,19 @@ export function DiagramInspector({
       <p className="muted small">
         {[device.ip || device.mgmtIp, (device.vlan || device.mgmtVlan) && `VLAN ${device.vlan || device.mgmtVlan}`].filter(Boolean).join(" · ")}
       </p>
-      <div className="row-actions">
-        <button onClick={onFocus}>Focus selection</button>
-        <button onClick={() => setEdit(true)}>Edit device</button>
-        {!endpoint && (
+      <div className="row-actions wrap">
+        <button onClick={onFocus}>Zoom to it</button>
+        <button aria-pressed={line} onClick={onLine} title="Show only the devices in a direct line with it: its uplinks up to the core, and everything below it">
+          {line ? "Show everything" : "Parents and children"}
+        </button>
+        {!endpoint && !editing && (
           <button onClick={() => setParams({ page: "connect", sw: String(device.name), sel: null }, { push: true })}>Connect console</button>
+        )}
+        {editing && <button onClick={() => setEdit(true)}>Edit device</button>}
+        {editing && (
+          <button className="ghost-danger" onClick={onDelete}>
+            Delete
+          </button>
         )}
       </div>
       {!endpoint && (
@@ -164,7 +182,7 @@ export function DiagramInspector({
               </button>
             ))}
           {!peer && !peers.length && <p>No recorded connection.</p>}
-          {(!peers.length || endpoint || peer) && (
+          {editing && (!peers.length || endpoint || peer) && (
             <button
               onClick={() => {
                 setRewire(!rewire);
@@ -175,7 +193,7 @@ export function DiagramInspector({
               {rewire ? "Cancel" : attached ? "Change or disconnect" : "Connect port"}
             </button>
           )}
-          {rewire && (
+          {editing && rewire && (
             <div className="diagram-cable">
               <label>
                 Destination switch

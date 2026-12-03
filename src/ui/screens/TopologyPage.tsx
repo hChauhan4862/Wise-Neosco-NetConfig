@@ -1,15 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { diagramLayout } from "../../core/diagram";
+import { diagramLayout, endpointId, lineOf, removeDevice, vlanMembers, type DiagramView } from "../../core/diagram";
 import { DiagramInspector } from "../components/DiagramInspector";
+import { CableDialog } from "../components/CableDialog";
+import { Popover } from "../components/Popover";
+import { MarkFilter } from "../components/MarkDot";
+import { RowEditor } from "../components/RowEditor";
+import { useSuggestions } from "../components/suggest";
 import { NODE_H, NODE_W, type Layout } from "../../core/topoLayout";
-import { normKey } from "../../core/schema";
+import { ENDPOINT_TYPES, TABLE, blankRow, normKey, rowKey, type Row } from "../../core/schema";
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
 import { useFlag, useParam } from "../url";
 import { PAD, ROLE_COLOR, TOPO_DARK, TOPO_LIGHT, TopologySvg, svgToPng, type TopoPalette } from "../components/TopologySvg";
 import { useDark } from "../theme";
 import { dialogOpen, typing } from "../shortcuts";
-import { topologySvg } from "../topoImage";
+import { svgToPdf, topologySvg } from "../topoImage";
+import { markOf, useConnected, type Mark } from "../connection";
+import { confirmDialog } from "../dialog";
+
+const VIEWS: { id: DiagramView; label: string; help: string }[] = [
+  { id: "details", label: "Details", help: "Each device with its model, IP and VLAN" },
+  { id: "wiring", label: "Wiring", help: "Small boxes and every cable with its port names" },
+  { id: "panel", label: "Front panels", help: "Switches as their real front panel: each cable ends at its port, lit LEDs show cabled ports" },
+];
 
 interface View {
   x: number;
@@ -49,18 +62,69 @@ export function TopologyPage() {
   const selected = selParam ? normKey(selParam) : null;
   const palette = useDark() ? TOPO_DARK : TOPO_LIGHT;
 
+  const t = site.tables;
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const layout = useMemo(() => diagramLayout(site.tables, site.diagramPositions, location), [site.tables, site.diagramPositions, location]);
+  // How it is drawn, and what is shown (kept in the URL, like the other pages).
+  const [viewParam, setViewParam] = useParam("view", "details");
+  const dview: DiagramView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as DiagramView) : "details";
+  const [dense, setDense] = useFlag("dense", false);
+  const [hideEndpoints, setHideEndpoints] = useFlag("noep", false);
+  const [hiddenParam, setHidden] = useParam("hide", "");
+  const hiddenKinds = useMemo(() => new Set(hiddenParam.split(",").filter(Boolean)), [hiddenParam]);
+  const [vlanParam, setVlan] = useParam("vlan", "");
+  const [onlyConn, setOnlyConn] = useFlag("conn", false);
+  const [lineParam, setLine] = useParam("line", "");
+  const conn = useConnected(site.id);
+  const [editing, setEditing] = useState(false);
+  const arrange = editing;
+  /** Edit mode: a device type picked from "Add", waiting for a click where it goes. */
+  const [placing, setPlacing] = useState<{ table: "switches" | "endpoints"; type: string } | null>(null);
+  const [adding, setAdding] = useState<{ table: "switches" | "endpoints" | "locations"; row: Row; at?: { x: number; y: number } } | null>(null);
+  const [cable, setCable] = useState<{ a: string; aPort: string; b: string; bPort: string } | null>(null);
+  const suggest = useSuggestions(t);
+
+  // Every device once (for the filter lists and the counts), whatever is filtered out.
+  const all = useMemo(() => diagramLayout(t), [t]);
+  const kinds = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of all.nodes) m.set(n.kind ?? "Switch", (m.get(n.kind ?? "Switch") ?? 0) + 1);
+    return [...m].sort((a, b) => (a[0] === "Switch" ? -1 : b[0] === "Switch" ? 1 : a[0].localeCompare(b[0])));
+  }, [all]);
+  const line = lineParam && all.nodes.some((n) => n.id === lineParam) ? lineParam : "";
+  const only = useMemo(() => {
+    if (!line && !hiddenKinds.size && !(onlyConn && conn)) return null;
+    const family = line ? lineOf(t, line) : null;
+    return new Set(
+      all.nodes
+        .filter((n) => (!family || family.has(n.id)) && !hiddenKinds.has(n.kind ?? "Switch") && (!(onlyConn && conn) || (!n.id.startsWith("endpoint:") && markOf(conn, n.sw))))
+        .map((n) => n.id),
+    );
+  }, [all, t, line, hiddenKinds, onlyConn, conn]);
+  const opts = useMemo(
+    () => ({ view: dview, density: dense ? ("compact" as const) : ("comfortable" as const), hideEndpoints, only, emptyAreas: true }),
+    [dview, dense, hideEndpoints, only],
+  );
+  const layout = useMemo(() => diagramLayout(t, site.diagramPositions, location, opts), [t, site.diagramPositions, location, opts]);
+  const marks = useMemo(() => {
+    const m = new Map<string, Mark>();
+    if (conn) for (const n of layout.nodes) if (!n.id.startsWith("endpoint:")) {
+      const k = markOf(conn, n.sw);
+      if (k) m.set(n.id, k);
+    }
+    return m;
+  }, [layout, conn]);
+  const vlans = useMemo(() => [...new Set(t.vlans.map((v) => Number(v.vlan)).filter(Boolean))].sort((a, b) => a - b), [t.vlans]);
+  const vlan = Number(vlanParam) || 0;
+  const highlight = useMemo(() => (vlan ? vlanMembers(t, vlan) : null), [t, vlan]);
   const locations = useMemo(
-    () => [...new Set([...site.tables.switches, ...site.tables.endpoints].map((r) => String(r.location || "(no location)")))],
-    [site.tables],
+    () => [...new Set([...t.locations.map((l) => String(l.name ?? "")), ...[...t.switches, ...t.endpoints].map((r) => String(r.location || "(no location)"))].filter(Boolean))],
+    [t],
   );
   const [port, setPort] = useState("");
-  const [arrange, setArrange] = useState(false);
   const moving = useRef<{ id: string; x: number; y: number; dx: number; dy: number; element: SVGGElement } | null>(null);
   const savePositions = async (diagramPositions: NonNullable<typeof site.diagramPositions>) => {
     try {
-      await app.saveSite({ ...site, diagramPositions }, "Before arranging diagram");
+      await app.saveSite({ ...site, diagramPositions }, Object.keys(diagramPositions).length ? "Before moving a device in the diagram" : "Before going back to the automatic layout");
     } catch (e) {
       app.toast((e as Error).message, "error");
     }
@@ -165,8 +229,8 @@ export function TopologyPage() {
     fitted.current = false;
     animateTo({
       k,
-      x: free / 2 - (PAD + n.x + NODE_W / 2) * k,
-      y: el.clientHeight * (el.clientWidth < 760 ? 0.26 : 0.5) - (PAD + n.y + NODE_H / 2) * k,
+      x: free / 2 - (PAD + n.x + (n.w ?? NODE_W) / 2) * k,
+      y: el.clientHeight * (el.clientWidth < 760 ? 0.26 : 0.5) - (PAD + n.y + (n.h ?? NODE_H) / 2) * k,
     });
   };
 
@@ -277,6 +341,16 @@ export function TopologyPage() {
     stopAnim();
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const element = (e.target as Element).closest<SVGGElement>("[data-node]");
+    // Edit mode: from a device's + handle, or from a port on a front panel, drag a new cable.
+    const handle = (e.target as Element).closest("[data-handle]");
+    const fromPort = editing && dview === "panel" ? (e.target as Element).closest("[data-port]")?.getAttribute("data-port") : null;
+    if (editing && element && (handle || fromPort) && pointers.current.size === 1) {
+      const [x, y] = toDrawing(e.clientX, e.clientY);
+      wiring.current = { from: element.dataset.node!, port: fromPort ?? "" };
+      setRubber({ x1: x, y1: y, x2: x, y2: y });
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      return;
+    }
     if (arrange && element && pointers.current.size === 1) {
       moving.current = { id: element.dataset.node!, x: e.clientX, y: e.clientY, dx: 0, dy: 0, element };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -304,6 +378,11 @@ export function TopologyPage() {
       user({ k, x: now.mx - (prev.mx - v.x) * f, y: now.my - (prev.my - v.y) * f });
       return;
     }
+    if (wiring.current) {
+      const [x, y] = toDrawing(e.clientX, e.clientY);
+      setRubber((r) => r && { ...r, x2: x, y2: y });
+      return;
+    }
     const move = moving.current;
     if (move) {
       move.dx = (e.clientX - move.x) / viewRef.current.k;
@@ -329,6 +408,18 @@ export function TopologyPage() {
     endPointer(e);
     const d = drag.current;
     drag.current = null;
+    if (wiring.current) {
+      const w = wiring.current;
+      wiring.current = null;
+      setRubber(null);
+      // What is under the pointer (the captured canvas is the event target).
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const to = under?.closest("[data-node]")?.getAttribute("data-node");
+      const toPort = under?.closest("[data-port]")?.getAttribute("data-port") ?? "";
+      if (to && to !== w.from) setCable({ a: w.from, aPort: w.port, b: to, bPort: toPort });
+      else if (to !== w.from) app.toast("Drop the cable on another device.");
+      return;
+    }
     const move = moving.current;
     if (move) {
       moving.current = null;
@@ -342,6 +433,16 @@ export function TopologyPage() {
       return;
     }
     if (wasPinch || d?.moved || !d) return;
+    if (placing) {
+      const [x, y] = toDrawing(e.clientX, e.clientY);
+      const card = layout.cards.find((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+      const row: Row = { ...blankRow(TABLE[placing.table]), location: card && card.name !== "(no location)" ? card.name : null };
+      if (placing.table === "endpoints") row.type = placing.type;
+      else row.role = placing.type === "Core L3" ? "Core L3" : "Access";
+      setAdding({ table: placing.table, row, at: card ? { x: x - card.x - 20, y: y - card.y - 14 } : undefined });
+      setPlacing(null);
+      return;
+    }
     // A plain click: on a switch selects it, on the background clears the selection.
     const node = (e.target as Element).closest?.("[data-node]")?.getAttribute("data-node");
     const wire = (e.target as Element).closest("[data-edge]")?.getAttribute("data-edge");
@@ -350,7 +451,7 @@ export function TopologyPage() {
       select(edge.a, edge.link.aPort);
       focusNode(edge.a);
     } else {
-      select(node ?? null);
+      select(node ?? null, (node && (e.target as Element).closest("[data-port]")?.getAttribute("data-port")) || "");
       if (node && size.w < 760) focusNode(node);
     }
   };
@@ -373,14 +474,16 @@ export function TopologyPage() {
       "0": () => fit(),
       f: () => selected && focusNode(selected),
       F: () => selected && focusNode(selected),
-      Escape: () => select(null),
+      Escape: () => (placing ? setPlacing(null) : select(null)),
+      e: () => toggleEdit(),
+      E: () => toggleEdit(),
       ArrowLeft: () => animateTo({ ...v, x: v.x + step }, 140),
       ArrowRight: () => animateTo({ ...v, x: v.x - step }, 140),
       ArrowUp: () => animateTo({ ...v, y: v.y + step }, 140),
       ArrowDown: () => animateTo({ ...v, y: v.y - step }, 140),
     };
     const run = keys[e.key];
-    if (!run || !box.current) return;
+    if (!run || (!box.current && e.key.toLowerCase() !== "e")) return;
     e.preventDefault();
     fitted.current = false;
     run();
@@ -390,6 +493,53 @@ export function TopologyPage() {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
+
+  /** Screen point → drawing coordinates (the space the layout uses). */
+  const toDrawing = (cx: number, cy: number) => {
+    const [x, y] = local(cx, cy);
+    const v = viewRef.current;
+    return [(x - v.x) / v.k - PAD, (y - v.y) / v.k - PAD] as const;
+  };
+  const wiring = useRef<{ from: string; port: string } | null>(null);
+  const [rubber, setRubber] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const toggleEdit = () => {
+    setEditing((v) => !v);
+    setPlacing(null);
+  };
+  const rowOf = (id: string) => all.nodes.find((n) => n.id === id)?.sw;
+  const save = async (tables: typeof t, reason: string, positions = site.diagramPositions) => {
+    try {
+      await app.saveSite({ ...site, tables, diagramPositions: positions }, reason);
+      return true;
+    } catch (e) {
+      app.toast((e as Error).message, "error");
+      return false;
+    }
+  };
+  const addRow = async (r: Row) => {
+    if (!adding) return;
+    const { table, at } = adding;
+    const id = table === "endpoints" ? endpointId(r.name) : normKey(r.name);
+    const positions = at && table !== "locations" ? { ...site.diagramPositions, [id]: { x: Math.max(30, at.x), y: Math.max(30, at.y) } } : site.diagramPositions;
+    if (await save({ ...t, [table]: [...t[table], r] }, `Before adding ${table === "locations" ? "area" : ""} ${String(r.name)} in the diagram`.replace("  ", " "), positions)) {
+      setAdding(null);
+      if (table !== "locations") select(id);
+    }
+  };
+  const deleteDevice = async (id: string) => {
+    const row = rowOf(id);
+    if (!row) return;
+    const endpoint = id.startsWith("endpoint:");
+    const cables = all.edges.filter((e) => e.a === id || e.b === id).length;
+    const ok = await confirmDialog(
+      `Delete ${String(row.name)}?${!endpoint ? " Its port rows go with it." : ""}${cables ? ` ${cables} cable(s) to it are unplugged at the other end.` : ""} Undo (Ctrl/⌘ Z) brings it back.`,
+      { title: "Delete device", okText: "Delete", danger: true },
+    );
+    if (!ok) return;
+    const positions = { ...site.diagramPositions };
+    delete positions[id];
+    if (await save(removeDevice(t, row, endpoint), `Before deleting ${String(row.name)} in the diagram`, positions)) select(null);
+  };
 
   const select = (id: string | null, chosenPort = "") => {
     setSelParam(id ?? "");
@@ -422,12 +572,14 @@ export function TopologyPage() {
     else void wrap.current?.requestFullscreen?.().catch(() => app.toast("Full screen is not available here.", "error"));
   };
 
-  const exportPng = async () => {
-    const svg = topologySvg(site.tables, `${site.info.name} – diagram`, site.diagramPositions);
-    if (!svg) return;
+  /** Export what is on screen: the same view, density, location and filters. */
+  const exportAs = async (format: "png" | "pdf") => {
+    const svg = topologySvg(t, `${site.info.name} – diagram${location ? ` – ${location}` : ""}`, site.diagramPositions, { ...opts, location, emptyAreas: false });
+    if (!svg) return app.toast("Nothing to export in this view.", "error");
+    const name = `${safeName(site.info.name)}_diagram_${fileStamp()}.${format}`;
     try {
-      const png = await svgToPng(svg, 2);
-      await saveFile(`${safeName(site.info.name)}_diagram_${fileStamp()}.png`, png, "image/png");
+      if (format === "png") await saveFile(name, await svgToPng(svg, 2), "image/png");
+      else await saveFile(name, await svgToPdf(svg), "application/pdf");
     } catch (e) {
       app.toast((e as Error).message, "error");
     }
@@ -441,7 +593,24 @@ export function TopologyPage() {
 
   return (
     <section className="page topo-page fill">
-      <div className="toolbar">
+      <div className="toolbar topo-toolbar">
+        <div className="seg" role="radiogroup" aria-label="Diagram view">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              role="radio"
+              aria-checked={dview === v.id}
+              className={dview === v.id ? "active" : ""}
+              title={v.help}
+              onClick={() => {
+                fitted.current = true;
+                setViewParam(v.id === "details" ? "" : v.id);
+              }}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
         <select
           value={location}
           onChange={(e) => {
@@ -476,28 +645,124 @@ export function TopologyPage() {
             <option key={n.id} value={String(n.sw.name)} />
           ))}
         </datalist>
-        <label className="check">
-          <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Port names on all links
-        </label>
+        <Popover label="Show" title="Which devices, VLAN and labels" active={hiddenKinds.size > 0 || hideEndpoints || !!vlan || labels || dense}>
+          {() => (
+            <div className="filter-pop">
+              <b className="small">Devices</b>
+              {kinds.map(([k, n]) => (
+                <label key={k} className="check">
+                  <input
+                    type="checkbox"
+                    checked={!hiddenKinds.has(k)}
+                    onChange={(e) => {
+                      const next = new Set(hiddenKinds);
+                      if (e.target.checked) next.delete(k);
+                      else next.add(k);
+                      fitted.current = true;
+                      setHidden([...next].join(","));
+                    }}
+                  />
+                  {k} <span className="muted">{n}</span>
+                </label>
+              ))}
+              <label className="check" title="Endpoints are left out; each switch shows how many it has">
+                <input type="checkbox" checked={hideEndpoints} onChange={(e) => ((fitted.current = true), setHideEndpoints(e.target.checked))} /> Switches only (count endpoints)
+              </label>
+              <hr />
+              <label>
+                <b className="small">Highlight a VLAN</b>
+                <select value={vlanParam} onChange={(e) => setVlan(e.target.value)}>
+                  <option value="">None</option>
+                  {vlans.map((v) => (
+                    <option key={v} value={v}>
+                      {v} {String(t.vlans.find((x) => Number(x.vlan) === v)?.name ?? "")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <hr />
+              <label className="check">
+                <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Port names on all cables
+              </label>
+              <label className="check" title="Less space between devices and areas">
+                <input type="checkbox" checked={dense} onChange={(e) => ((fitted.current = true), setDense(e.target.checked))} /> Compact spacing
+              </label>
+            </div>
+          )}
+        </Popover>
+        <MarkFilter c={conn} on={onlyConn} set={(v) => ((fitted.current = true), setOnlyConn(v))} count={all.nodes.filter((n) => !n.id.startsWith("endpoint:") && markOf(conn, n.sw)).length} />
         <span className="grow" />
         <span className="muted small topo-stats">
           {layout.nodes.length} devices · {linkCount} links{unlinked ? ` · ${unlinked} without a link` : ""}
         </span>
-        <button aria-pressed={arrange} onClick={() => setArrange(!arrange)}>
-          {arrange ? "Finish arranging" : "Arrange devices"}
+        <Popover label="Export" title="Save this view as a picture or PDF">
+          {(close) => (
+            <>
+              <button role="menuitem" onClick={() => (close(), void exportAs("png"))}>
+                <b>PNG picture</b>
+                <span className="muted small">For chat and documents</span>
+              </button>
+              <button role="menuitem" onClick={() => (close(), void exportAs("pdf"))}>
+                <b>PDF</b>
+                <span className="muted small">Sharp at any zoom, for printing</span>
+              </button>
+            </>
+          )}
+        </Popover>
+        <button className={editing ? "primary" : ""} aria-pressed={editing} onClick={toggleEdit} title="Edit mode: add, move, connect and delete devices (E)">
+          {editing ? "Done editing" : "Edit"}
         </button>
-        {arrange && !!Object.keys(site.diagramPositions ?? {}).length && (
-          <button onClick={() => void savePositions({})}>Restore automatic layout</button>
-        )}
-        <button onClick={() => void exportPng()}>Export PNG</button>
       </div>
+      {editing && (
+        <div className="topo-editbar">
+          <b>Editing</b>
+          <span className="muted small">
+            {placing
+              ? `Click inside an area to place the new ${placing.type.toLowerCase()} (Esc cancels).`
+              : "Drag devices to move them · drag from ⊕ (or a port on a front panel) to another device to add a cable · select a device to edit or delete it"}
+          </span>
+          <span className="grow" />
+          <Popover label="+ Device" title="Add a device, then click where it goes">
+            {(close) => (
+              <>
+                <button role="menuitem" onClick={() => (close(), setPlacing({ table: "switches", type: "Switch" }))}>
+                  <b>Switch</b>
+                </button>
+                <hr />
+                {ENDPOINT_TYPES.map((ty) => (
+                  <button key={ty} role="menuitem" onClick={() => (close(), setPlacing({ table: "endpoints", type: ty }))}>
+                    {ty}
+                  </button>
+                ))}
+              </>
+            )}
+          </Popover>
+          <button onClick={() => setAdding({ table: "locations", row: blankRow(TABLE.locations) })}>+ Area</button>
+          {!!Object.keys(site.diagramPositions ?? {}).length && (
+            <button onClick={() => void savePositions({})} title="Forget where devices were dragged to">
+              Automatic layout
+            </button>
+          )}
+        </div>
+      )}
+      {line && (
+        <div className="banner info topo-line">
+          <span>
+            Showing <b>{String(rowOf(line)?.name ?? "")}</b> with its parents and children ({layout.nodes.length} devices).
+          </span>
+          <button onClick={() => setLine("")}>Show everything</button>
+        </div>
+      )}
       <div className={`topo-wrap${full ? " is-full" : ""}`} ref={wrap}>
         {layout.nodes.length === 0 ? (
-          <div className="empty">No devices in this view. Add a switch or endpoint in Inventory.</div>
+          <div className="empty">
+            {only ? "No device matches the filters." : "No devices in this view."}{" "}
+            {!editing && <button onClick={toggleEdit}>Edit the diagram</button>}
+          </div>
         ) : (
           <div
             ref={canvasRef}
-            className="topo-canvas"
+            className={`topo-canvas${placing ? " placing" : ""}${editing ? " editing" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -513,14 +778,23 @@ export function TopologyPage() {
             <div ref={stageRef} className="topo-stage" style={{ width: W, height: H }}>
               <TopologySvg
                 layout={layout}
-                hover={selected ? null : hover}
+                hover={selected || rubber ? null : hover}
                 selected={selected}
                 port={port}
                 detail={view.k >= 0.52}
                 labels={labels || view.k >= 1.6}
                 onHover={setHover}
                 palette={palette}
+                view={dview}
+                marks={marks}
+                highlight={highlight}
+                editing={editing}
               />
+              {rubber && (
+                <svg className="topo-rubber" width={W} height={H}>
+                  <line x1={PAD + rubber.x1} y1={PAD + rubber.y1} x2={PAD + rubber.x2} y2={PAD + rubber.y2} />
+                </svg>
+              )}
             </div>
           </div>
         )}
@@ -580,6 +854,13 @@ export function TopologyPage() {
             onPort={setPort}
             onClose={() => select(null)}
             onFocus={() => focusNode(sel.id)}
+            editing={editing}
+            line={line === sel.id}
+            onLine={() => {
+              fitted.current = true;
+              setLine(line === sel.id ? "" : sel.id);
+            }}
+            onDelete={() => void deleteDevice(sel.id)}
             onSelect={(id, p) => {
               select(id, p);
               if (layout.nodes.some((n) => n.id === id)) focusNode(id);
@@ -591,6 +872,28 @@ export function TopologyPage() {
           />
         )}
       </div>
+      {adding && (
+        <RowEditor
+          def={TABLE[adding.table]}
+          row={adding.row}
+          adding
+          existing={new Set(t[adding.table].map((r) => rowKey(TABLE[adding.table], r)))}
+          suggest={suggest}
+          onClose={() => setAdding(null)}
+          onSave={(r) => void addRow(r)}
+        />
+      )}
+      {cable && rowOf(cable.a) && rowOf(cable.b) && (
+        <CableDialog
+          tables={t}
+          a={{ row: rowOf(cable.a)!, endpoint: cable.a.startsWith("endpoint:"), port: cable.aPort }}
+          b={{ row: rowOf(cable.b)!, endpoint: cable.b.startsWith("endpoint:"), port: cable.bPort }}
+          onClose={() => setCable(null)}
+          onSave={async (tables, what) => {
+            if (await save(tables, `Before connecting ${what}`)) setCable(null);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -658,8 +961,8 @@ function Minimap({
             key={n.id}
             x={(PAD + n.x) * m}
             y={(PAD + n.y) * m}
-            width={Math.max(2, NODE_W * m)}
-            height={Math.max(1.5, NODE_H * m)}
+            width={Math.max(2, (n.w ?? NODE_W) * m)}
+            height={Math.max(1.5, (n.h ?? NODE_H) * m)}
             fill={ROLE_COLOR[String(n.sw.role ?? "Other")] ?? ROLE_COLOR.Other}
           />
         ))}

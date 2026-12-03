@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleSite } from "./sample";
-import { changeCable, diagramLayout, devicePorts, endpointId } from "./diagram";
+import { changeCable, diagramLayout, devicePorts, endpointId, lineOf, panelOf, PORT_H, removeDevice, vlanMembers } from "./diagram";
 
 describe("inventory diagram", () => {
   it("draws all devices and traces the gate camera through its actual uplink", () => {
@@ -60,5 +60,73 @@ describe("inventory diagram", () => {
     expect(next.endpoints.find((e) => e.name === camera.name)).toMatchObject({ switch: null, port: null, vlan: 50 });
     expect(diagramLayout(next).edges).toHaveLength(5);
     expect(diagramLayout(next).nodes).toHaveLength(7);
+  });
+});
+
+describe("diagram views", () => {
+  it("draws a switch as its front panel: copper in two rows, then the SFP cages", () => {
+    const { tables } = sampleSite();
+    const p = panelOf(tables, "ACCESS-2")!;
+    expect(p.ports).toHaveLength(52);
+    const [g1, g2, g3] = p.ports;
+    expect([g1.name, g2.name, g3.name]).toEqual(["gi1/0/1", "gi1/0/2", "gi1/0/3"]);
+    expect(g1.y).toBeLessThan(g2.y);
+    expect(g3.x).toBeGreaterThan(g1.x);
+    const sfp = p.ports.filter((x) => x.sfp);
+    expect(sfp.map((x) => x.name)).toEqual(["te1/0/1", "te1/0/2", "te1/0/3", "te1/0/4"]);
+    expect(Math.min(...sfp.map((x) => x.x))).toBeGreaterThan(Math.max(...p.ports.filter((x) => !x.sfp).map((x) => x.x)));
+    expect(panelOf(tables, "no such switch")).toBeNull();
+  });
+
+  it("starts each front-panel wire at its port", () => {
+    const { tables } = sampleSite();
+    const l = diagramLayout(tables, {}, "", { view: "panel" });
+    const acc2 = l.nodes.find((n) => n.id === "access-2")!;
+    const cam = l.edges.find((e) => e.b === endpointId("CAM-001"))!;
+    const g1 = acc2.ports!.find((x) => x.name === "gi1/0/1")!;
+    const [, x, y] = /^M([\d.]+) ([\d.]+)/.exec(cam.d)!.map(Number);
+    expect(x).toBeCloseTo(acc2.x + g1.x + 13 / 2);
+    expect(y).toBe(acc2.y + g1.y);
+    // gi1/0/2 is in the bottom row: its wire leaves from the bottom edge of the port.
+    const cam2 = l.edges.find((e) => e.b === endpointId("CAM-002"))!;
+    const g2 = acc2.ports!.find((x) => x.name === "gi1/0/2")!;
+    expect(Number(/^M[\d.]+ ([\d.]+)/.exec(cam2.d)![1])).toBe(acc2.y + g2.y + PORT_H);
+  });
+
+  it("packs devices tighter in compact density and can hide endpoints", () => {
+    const { tables } = sampleSite();
+    const roomy = diagramLayout(tables);
+    const compact = diagramLayout(tables, {}, "", { density: "compact" });
+    expect(compact.width * compact.height).toBeLessThan(roomy.width * roomy.height);
+    const bare = diagramLayout(tables, {}, "", { hideEndpoints: true });
+    expect(bare.nodes.map((n) => n.id).sort()).toEqual(["access-1", "access-2", "core-l3"]);
+    expect(bare.nodes.find((n) => n.id === "access-2")!.summary).toEqual([{ type: "endpoint", count: 2 }]);
+  });
+
+  it("keeps a device's parents and children, not its siblings", () => {
+    const { tables } = sampleSite();
+    expect([...lineOf(tables, "access-2")].sort()).toEqual([endpointId("CAM-001"), endpointId("CAM-002"), "access-2", "core-l3"].sort());
+    expect([...lineOf(tables, endpointId("PC-01"))].sort()).toEqual([endpointId("PC-01"), "access-1", "core-l3"].sort());
+    const only = lineOf(tables, "access-1");
+    expect(diagramLayout(tables, {}, "", { only }).nodes.map((n) => n.id).sort()).toEqual([...only].sort());
+  });
+});
+
+describe("diagram edits", () => {
+  it("finds the devices that carry a VLAN", () => {
+    const { tables } = sampleSite();
+    expect([...vlanMembers(tables, 50)].sort()).toEqual([endpointId("CAM-001"), endpointId("CAM-002"), "access-1", "access-2", "core-l3"].sort());
+    expect([...vlanMembers(tables, 30)].sort()).toEqual([endpointId("PHONE-01"), "access-1", "access-2", "core-l3"].sort());
+  });
+  it("removes a switch with its ports and unplugs what was connected to it", () => {
+    const { tables } = sampleSite();
+    const acc2 = tables.switches.find((s) => s.name === "ACCESS-2")!;
+    const next = removeDevice(tables, acc2, false);
+    expect(next.switches.map((s) => s.name)).toEqual(["CORE-L3", "ACCESS-1"]);
+    expect(next.ports.some((p) => p.switch === "ACCESS-2")).toBe(false);
+    expect(next.ports.find((p) => p.switch === "CORE-L3" && p.port === "te1/0/14")).toMatchObject({ peerSwitch: null, peerPort: null, mode: "trunk" });
+    expect(next.endpoints.find((e) => e.name === "CAM-001")).toMatchObject({ switch: null, port: null });
+    const cam = tables.endpoints.find((e) => e.name === "CAM-001")!;
+    expect(removeDevice(tables, cam, true).endpoints.map((e) => e.name)).not.toContain("CAM-001");
   });
 });

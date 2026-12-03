@@ -48,7 +48,8 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["0"], what: "Fit everything" },
       { keys: ["F"], what: "Zoom to the selected device" },
       { keys: ["←", "↑", "→", "↓"], what: "Move (with Shift: further)" },
-      { keys: ["Esc"], what: "Clear the selection" },
+      { keys: ["E"], what: "Edit mode on / off (add, move, connect, delete)" },
+      { keys: ["Esc"], what: "Clear the selection, or stop placing a new device" },
     ],
   },
 ];

@@ -30,6 +30,11 @@ export interface LNode {
   x: number;
   y: number;
   card: number;
+  /** Size when not NODE_W × NODE_H (wiring and front-panel views). */
+  w?: number;
+  h?: number;
+  /** Front panel ports (front-panel view). */
+  ports?: import("./diagram").PanelPort[];
   /** Core switch this switch hangs off (for the link colour), or null. */
   root: string | null;
   core: boolean;

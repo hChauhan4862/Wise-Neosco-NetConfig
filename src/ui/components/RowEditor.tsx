@@ -12,7 +12,10 @@ export function RowEditor({
   suggest,
   onSave,
   onClose,
+  adding = false,
 }: {
+  /** A new row with some values filled in already (the title then says Add). */
+  adding?: boolean;
   /** Values from the other tables, offered while typing. */
   suggest?: Suggest;
   def: TableDef;
@@ -52,7 +55,7 @@ export function RowEditor({
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="modal card" onSubmit={submit}>
         <h3>
-          {row ? "Edit" : "Add"} {def.title.replace(/s$/, "").toLowerCase()}
+          {row && !adding ? "Edit" : "Add"} {def.title.replace(/s$/, "").toLowerCase()}
         </h3>
         <div className="form-grid">
           {def.columns.map((c) => (
