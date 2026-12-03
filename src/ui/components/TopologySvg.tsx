@@ -3,6 +3,7 @@ import { PORT_H, PORT_W, EAR_W, DETAILS_W, samePort, type DeviceStyle, type Pane
 import type { Mark } from "../connection";
 import { memo, type ReactNode } from "react";
 import { NODE_H, NODE_W, rootColor, type Layout, type LNode } from "../../core/topoLayout";
+import { bridgedPaths } from "../../core/wirePath";
 import { DEVICE_GLYPHS, glyphKind, vlanColor } from "../deviceIcons";
 
 export const ROLE_COLOR: Record<string, string> = {
@@ -455,6 +456,11 @@ export const TopologySvg = memo(function TopologySvg({
     cabledBy.set(e.a, [...(cabledBy.get(e.a) ?? []), e.link.aPort]);
     if (e.link.bPort) cabledBy.set(e.b, [...(cabledBy.get(e.b) ?? []), e.link.bPort]);
   }
+  // Every crossing between two colours gets a bridge gap in the cable drawn on top,
+  // whatever the device style, spacing or filters. This is a rendering rule, not a layout tweak.
+  const ordered = [...layout.edges].sort((a, b) => Number(lit(a)) - Number(lit(b)));
+  const order = new Map(ordered.map((e, i) => [e.id, i]));
+  const bridged = bridgedPaths(layout.edges, order);
   const W = layout.width + PAD * 2;
   const groups = legend ? legendRows(legendItems(layout, device, marks), W) : [];
   const LH = legend ? groups.reduce((h, g) => h + g.rows * ROW_H, 0) + 18 : 0;
@@ -483,26 +489,24 @@ export const TopologySvg = memo(function TopologySvg({
         ))}
         {/* Dimmed links first, highlighted ones on top. No paper casing: it hid the
             cables underneath the highlighted one. Width and opacity carry the highlight. */}
-        {[...layout.edges]
-          .sort((a, b) => Number(lit(a)) - Number(lit(b)))
-          .map((e) => {
-            const on = lit(e);
-            const width = focus && touches(e) ? 3.2 : 2.2;
-            return (
-              <g key={e.id} data-edge={e.id}>
-                <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
-                <path
-                  d={e.d}
-                  fill="none"
-                  stroke={rootColor(layout, e.root)}
-                  strokeWidth={width}
-                  strokeDasharray={e.fiber ? undefined : COPPER_DASH}
-                  strokeLinejoin="round"
-                  opacity={emphasized && !on ? 0.15 : 1}
-                />
-              </g>
-            );
-          })}
+        {ordered.map((e) => {
+          const on = lit(e);
+          const width = focus && touches(e) ? 3.2 : 2.2;
+          return (
+            <g key={e.id} data-edge={e.id}>
+              <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
+              <path
+                d={bridged.get(e.id) ?? e.d}
+                fill="none"
+                stroke={rootColor(layout, e.root)}
+                strokeWidth={width}
+                strokeDasharray={e.fiber ? undefined : COPPER_DASH}
+                strokeLinejoin="round"
+                opacity={emphasized && !on ? 0.15 : 1}
+              />
+            </g>
+          );
+        })}
         {/* Area titles above the cables that pass by them. */}
         {layout.cards.map((c) => (
           <text key={c.name} x={c.x + 12} y={c.y + 19} fontSize={13} fontWeight={700} fill={P.cardTitle} stroke={c.core ? P.coreCard : P.card} strokeWidth={5} paintOrder="stroke" pointerEvents="none">
