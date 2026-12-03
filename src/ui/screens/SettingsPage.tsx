@@ -8,8 +8,8 @@ import { APP_NAME } from "../../core/excel";
 import pkg from "../../../package.json";
 import type { Usage } from "../../platform/kv";
 import { useAppearance, type Appearance } from "../theme";
-import { autoCheckEnabled, checkForUpdate, installUpdate, setAutoCheck, useUpdate } from "../updates";
-import { getActiveConnection } from "../connection";
+import { autoCheckEnabled, checkForUpdate, setAutoCheck, useUpdate } from "../updates";
+import { reviewUpdate } from "../components/UpdateReview";
 import { confirmDialog } from "../dialog";
 import {
   NATIVE_FILE_LIMIT,
@@ -383,12 +383,6 @@ function DebugSection() {
 function UpdatesSection() {
   const u = useUpdate();
   const [auto, setAuto] = useState(autoCheckEnabled);
-  const install = async () => {
-    const c = getActiveConnection();
-    if (c && !(await confirmDialog(`${c.label} is logged out and disconnected before the app restarts.`, { title: "Update", okText: "Continue" }))) return;
-    if (c) await c.disconnect();
-    await installUpdate();
-  };
   const status =
     u.kind === "checking"
       ? "Checking…"
@@ -407,8 +401,8 @@ function UpdatesSection() {
     <Section title="Updates" desc="Signed releases from GitHub.">
       <Row label={`Version ${pkg.version}`} help={status}>
         {u.kind === "available" ? (
-          <button className="primary" onClick={() => void install()}>
-            Install {u.version} and restart
+          <button className="primary" onClick={reviewUpdate}>
+            See what's new in {u.version}…
           </button>
         ) : (
           <button onClick={() => void checkForUpdate()} disabled={u.kind === "checking" || u.kind === "downloading" || u.kind === "ready"}>
@@ -416,13 +410,7 @@ function UpdatesSection() {
           </button>
         )}
       </Row>
-      {u.kind === "available" && u.notes && (
-        <div className="set-row" style={{ display: "block" }}>
-          <pre className="cfg-text" style={{ maxHeight: 220, whiteSpace: "pre-wrap" }}>
-            {u.notes}
-          </pre>
-        </div>
-      )}
+
       <Row label="Check at start" help="Looks for a newer release on GitHub when the app opens. Updates are signed; only a package signed for this app is installed.">
         <label className="check">
           <input

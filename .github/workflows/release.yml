@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+          # All tags and history, for the "What's new" list.
+          fetch-depth: 0
       - id: plan
         env:
           WANT: ${{ github.event.inputs.platforms || vars.RELEASE_PLATFORMS || 'macos,windows,linux' }}
@@ -55,7 +57,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "Wise Neosco NetConfig $TAG" --notes-file .github/release-notes.md
+            # What's new: the commit titles since the previous release (shown in the app before it
+            # updates), then how to install.
+            prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+            {
+              echo "## What's new"
+              echo
+              git log --no-merges --format='- %s' ${prev:+"$prev.."}"$TAG" | grep -v -E '^- Release v[0-9]' || echo "- First release"
+              echo
+              echo "## Install"
+              echo
+              cat .github/release-notes.md
+            } > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --draft --title "Wise Neosco NetConfig $TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
 

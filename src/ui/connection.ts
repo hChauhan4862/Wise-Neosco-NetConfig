@@ -4,6 +4,7 @@ import type { Link } from "../core/cli/link";
 import { sameModel } from "../core/config/compare";
 import { familyOf } from "../core/config/intended";
 import { normKey, type Row } from "../core/schema";
+import { keepAwake } from "../platform/awake";
 
 export interface ActiveConnection {
   label: string;
@@ -16,6 +17,7 @@ let active: ActiveConnection | null = null;
 
 export function setActiveConnection(c: ActiveConnection | null) {
   active = c;
+  keepAwake(!!c);
 }
 
 export function getActiveConnection(): ActiveConnection | null {

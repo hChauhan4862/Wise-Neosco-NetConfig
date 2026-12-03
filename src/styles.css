@@ -2584,3 +2584,27 @@ button.is-on {
   font-size: var(--text-xs);
   white-space: pre-wrap;
 }
+.update-review {
+  width: min(620px, 100%);
+}
+.update-notes {
+  max-height: min(50vh, 440px);
+  overflow: auto;
+  padding: 10px 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.update-notes h4 {
+  margin: 10px 0 4px;
+}
+.update-notes h4:first-child {
+  margin-top: 0;
+}
+.update-notes ul {
+  margin: 4px 0;
+  padding-inline-start: 20px;
+}
+.update-notes p {
+  margin: 4px 0;
+}

@@ -7,6 +7,48 @@ mod links;
 
 use tauri::Manager;
 
+/**
+ * Keeps the display (and so the computer) awake while a device is connected: a console
+ * session should not end because the screen went to sleep. Released when the last
+ * connection closes or the app quits.
+ */
+#[derive(Default)]
+struct Awake(std::sync::Mutex<Option<keepawake::KeepAwake>>);
+
+#[tauri::command]
+async fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    // Windows ties the request to the thread that makes it: use the main thread, which lives
+    // as long as the app.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<Awake>();
+        let mut held = match state.0.lock() {
+            Ok(h) => h,
+            Err(e) => return drop(tx.send(Err(e.to_string()))),
+        };
+        let result = if !on {
+            *held = None;
+            Ok(())
+        } else if held.is_some() {
+            Ok(())
+        } else {
+            keepawake::Builder::default()
+                .display(true)
+                .idle(true)
+                .reason("A network device console is connected")
+                .app_name("Wise Neosco NetConfig")
+                .app_reverse_domain("com.wiseneosco.netconfig")
+                .create()
+                .map(|k| *held = Some(k))
+                .map_err(|e| e.to_string())
+        };
+        let _ = tx.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn save_file(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -107,12 +149,14 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(kv::Kv::open(&dir.join("data.sqlite"))?);
             app.manage(links::Links::default());
+            app.manage(Awake::default());
             let logs = app.path().app_log_dir().unwrap_or_else(|_| dir.join("logs"));
             app.manage(debuglog::DebugLog::new(logs.join("debug")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             save_file,
+            keep_awake,
             kv::kv_get,
             kv::kv_set,
             kv::kv_del,

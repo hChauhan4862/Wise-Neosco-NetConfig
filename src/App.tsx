@@ -16,7 +16,8 @@ import { Brand } from "./ui/components/Brand";
 import { Icon, type IconName } from "./ui/components/Icon";
 import { ALT, MOD, dialogOpen, isMac, typing } from "./ui/shortcuts";
 import { ShortcutsDialog } from "./ui/components/Shortcuts";
-import { installUpdate, useStartupUpdateCheck, useUpdate } from "./ui/updates";
+import { useStartupUpdateCheck, useUpdate } from "./ui/updates";
+import { UpdateReview, reviewUpdate } from "./ui/components/UpdateReview";
 import { useParam } from "./ui/url";
 import { DialogHost, confirmDialog } from "./ui/dialog";
 import { getActiveConnection, markText, useConnected } from "./ui/connection";
@@ -208,6 +209,7 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
           {site && page !== "connect" && <ConnectedChip siteId={site.id} onGo={() => go("connect")} />}
           {site && page !== "sites" && <UndoRedo />}
           <UpdateButton />
+          <UpdateReview />
           <ProfileMenu onSettings={()=>go("settings")} onHelp={()=>setHelp(true)} onLogout={logout} />
         </header>
         <div className="main-scroll">
@@ -373,17 +375,6 @@ function focusSearch() {
 function UpdateButton() {
   const u = useUpdate();
   if (u.kind !== "available" && u.kind !== "downloading" && u.kind !== "ready") return null;
-  const run = async () => {
-    if (u.kind !== "available") return;
-    const c = getActiveConnection();
-    const ok = await confirmDialog(
-      `Install version ${u.version}?${u.notes ? `\n\n${u.notes.slice(0, 600)}` : ""}\n\nThe app restarts when the update is installed${c ? `; ${c.label} is logged out and disconnected first` : ""}. Your data stays.`,
-      { title: "Update", okText: "Install and restart" },
-    );
-    if (!ok) return;
-    if (c) await c.disconnect();
-    await installUpdate();
-  };
   const label =
     u.kind === "available"
       ? `Update ${u.version}`
@@ -391,7 +382,7 @@ function UpdateButton() {
         ? `Updating${u.total ? ` ${Math.round((u.done / u.total) * 100)}%` : "…"}`
         : "Restarting…";
   return (
-    <button className="update-btn primary" onClick={() => void run()} disabled={u.kind !== "available"} title="A newer version is available">
+    <button className="update-btn primary" onClick={reviewUpdate} disabled={u.kind !== "available"} title="A newer version is available">
       {label}
     </button>
   );
