@@ -230,6 +230,7 @@ export function DeviceConfigPanel({
             onCredentialChanged={onCredentialChanged}
             onReset={onReset}
             note={note}
+            via={link?.kind ?? "serial"}
           />
         </div>
       </div>

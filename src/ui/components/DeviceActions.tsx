@@ -3,6 +3,8 @@
  *   Sync time        – set the device clock (and optionally its time zone) from this computer.
  *   Change login     – set a credential from the inventory on the device, prove it works,
  *                      then optionally delete the old user.             (app password)
+ *   Remote access    – SSH server, SSH password login and Telnet, read from the device;
+ *                      never turns off what the current connection uses.
  *   Factory reset    – erase the configuration and restart; the device comes back with
  *                      cisco / cisco and the app disconnects.            (app password)
  */
@@ -12,6 +14,7 @@ import type { CliSession, Login } from "../../core/cli/session";
 import type { DeviceConfig } from "../../core/config/model";
 import { factoryResetSteps, localZoneName, newLoginProblems, offsetLabel, parseTimezone, userCommand } from "../../core/cli/actions";
 import { changeCredential, syncClock } from "../../core/cli/deviceOps";
+import { parseRemote, remoteBlock, remoteCommands, remoteShowCommands, type RemoteState, type RemoteWanted } from "../../core/cli/remote";
 import { Store } from "../../core/store";
 import { debug } from "../../platform/debuglog";
 import { useApp } from "../state";
@@ -22,7 +25,7 @@ export interface ReadInfo {
   identity: { model: string | null; serial: string | null; version: string | null };
 }
 
-type Dialog = "clock" | "login" | "reset" | null;
+type Dialog = "clock" | "login" | "reset" | "remote" | null;
 
 export function DeviceActions({
   ready,
@@ -37,7 +40,10 @@ export function DeviceActions({
   onCredentialChanged,
   onReset,
   note,
+  via,
 }: {
+  /** How the app is connected (a change must not cut this connection). */
+  via: "serial" | "ssh" | "telnet" | "sim";
   /** Logged in and the console is free. */
   ready: boolean;
   read: ReadInfo | null;
@@ -66,6 +72,20 @@ export function DeviceActions({
       setClockReading({ device: device || "Unavailable", computer: new Date() });
     });
     if (ok) setDialog("clock");
+  };
+  const [remote, setRemote] = useState<RemoteState | null>(null);
+  const readRemote = async (s: CliSession, running: string) => {
+    const family = read!.cfg.family;
+    await s.ready();
+    const outputs: string[] = [];
+    for (const c of remoteShowCommands(family)) outputs.push(await s.run(c, 20_000));
+    const state = parseRemote(family, outputs, running);
+    setRemote(state);
+    return state;
+  };
+  const openRemote = async () => {
+    setMenu(false);
+    if (await run("Reading remote access…", async (s) => void (await readRemote(s, read!.running)))) setDialog("remote");
   };
   const box = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -138,6 +158,10 @@ export function DeviceActions({
             <b>Change login…</b>
             <span className="muted small">Username and password from Credentials</span>
           </button>
+          <button role="menuitem" disabled={!enabled} onClick={() => void openRemote()}>
+            <b>Remote access…</b>
+            <span className="muted small">SSH, SSH password login and Telnet</span>
+          </button>
           <hr />
           <button role="menuitem" className="menu-danger" disabled={!enabled} onClick={() => open("reset")}>
             <b>Factory reset…</b>
@@ -178,6 +202,29 @@ export function DeviceActions({
           }}
         />
       )}
+      {dialog === "remote" && read && remote && (
+        <RemoteDialog
+          read={read}
+          state={remote}
+          via={via}
+          onClose={() => setDialog(null)}
+          onRun={(commands, wanted) => {
+            setDialog(null);
+            void run("Changing remote access…", async (s) => {
+              await s.configure(commands);
+              await s.save();
+              await reread(s);
+              const now = await readRemote(s, read.running);
+              const off = (["ssh", "sshPassword", "telnet"] as const).filter((k) => now[k] !== wanted[k]);
+              note(
+                off.length
+                  ? `Remote access: the device did not take every change (${off.join(", ")} unchanged). Check its messages above.`
+                  : `Remote access saved: SSH ${now.ssh ? "on" : "off"}${now.ssh ? `, password login ${now.sshPassword ? "on" : "off"}` : ""}, Telnet ${now.telnet ? "on" : "off"}.`,
+              );
+            });
+          }}
+        />
+      )}
       {dialog === "reset" && read && (
         <ResetDialog
           read={read}
@@ -198,6 +245,83 @@ export function DeviceActions({
 }
 
 // ------------------------------------------------------------ dialogs
+
+function RemoteDialog({ read, state, via, onClose, onRun }: {
+  read: ReadInfo;
+  state: RemoteState;
+  via: "serial" | "ssh" | "telnet" | "sim";
+  onClose: () => void;
+  onRun: (commands: string[], wanted: RemoteWanted) => void;
+}) {
+  const app = useApp();
+  const [want, setWant] = useState<RemoteWanted>({ ssh: state.ssh, sshPassword: state.sshPassword, telnet: state.telnet });
+  const family = read.cfg.family;
+  const commands = remoteCommands(family, state, want, { running: read.running, domain: String(app.site?.info.domain ?? "") });
+  const blocked = remoteBlock(via, want);
+  const row = (key: keyof RemoteWanted, label: string, help: string, disabled = false) => (
+    <tr>
+      <th>{label}</th>
+      <td className="muted small">{state[key] ? "On" : "Off"}</td>
+      <td>
+        <label className="check">
+          <input
+            className="clock-zone-toggle"
+            type="checkbox"
+            role="switch"
+            checked={want[key]}
+            disabled={disabled}
+            onChange={(e) => setWant({ ...want, [key]: e.target.checked })}
+          />
+          {want[key] ? "On" : "Off"}
+        </label>
+        <div className="muted small">{help}</div>
+      </td>
+    </tr>
+  );
+  return (
+    <Modal title="Remote access" onClose={onClose} onSubmit={() => commands.length && !blocked && onRun(commands, want)}>
+      <p className="muted small">Read from {read.cfg.hostname ?? "the device"} just now. Only what you change is sent, then the configuration is saved.</p>
+      <table className="grid compact kv remote-table">
+        <thead>
+          <tr>
+            <th />
+            <th>Now</th>
+            <th>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row("ssh", "SSH server", state.ssh && !state.hostKey ? "No host key yet: one is created." : "Encrypted logins on port 22.")}
+          {row(
+            "sshPassword",
+            "SSH password login",
+            want.ssh ? (want.sshPassword ? "Users log in with their username and password." : "Only users with a public key can log in over SSH. This app logs in with a password, so it cannot use SSH then.") : "Applies when SSH is on.",
+            !want.ssh,
+          )}
+          {row("telnet", "Telnet server", want.telnet ? "Telnet sends passwords and everything else unencrypted: use it only on a trusted network." : "Unencrypted logins on port 23.")}
+        </tbody>
+      </table>
+      {!want.ssh && !want.telnet && <p className="banner warn">With SSH and Telnet off, the device can only be managed with the console cable.</p>}
+      {want.ssh && !want.sshPassword && !state.sshPubkey && (
+        <p className="banner warn">No SSH public key login is set up on this device: nobody will be able to log in over SSH.</p>
+      )}
+      {blocked && <p className="banner bad">{blocked}</p>}
+      {commands.length > 0 && !blocked && (
+        <details className="remote-commands" open>
+          <summary className="small">Commands to send ({commands.length})</summary>
+          <pre>{commands.join("\n")}</pre>
+        </details>
+      )}
+      <div className="actions">
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="primary" disabled={!commands.length || !!blocked}>
+          {commands.length ? "Apply and save" : "No changes"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
 function Modal({ title, danger, children, onClose, onSubmit }: { title: string; danger?: boolean; children: ReactNode; onClose: () => void; onSubmit: () => void }) {
   return createPortal(

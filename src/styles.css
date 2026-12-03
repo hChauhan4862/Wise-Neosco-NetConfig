@@ -2573,3 +2573,14 @@ button.is-on {
     display: none;
   }
 }
+.remote-table td {
+  vertical-align: top;
+}
+.remote-commands pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--raised);
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
