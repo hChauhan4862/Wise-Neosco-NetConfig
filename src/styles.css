@@ -2300,3 +2300,9 @@ ins {
 }
 .clock-zone .clock-zone-toggle:checked { background: var(--accent); color: var(--surface); }
 .clock-zone-toggle:checked::before { transform: translateX(12px); }
+
+.history-arrows { display: flex; gap: 2px; }
+.update-notes { max-height: min(45vh, 420px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--raised); border-radius: 6px; }
+.connection-dot { display: inline-block; width: .55em; height: .55em; flex: none; border-radius: 50%; margin-inline-end: .5em; background: #a0a7b1; }
+.connection-dot.connected { background: #32b875; }
+.connection-dot.comparison { background: #555e6c; outline: 1px solid #929baa; }

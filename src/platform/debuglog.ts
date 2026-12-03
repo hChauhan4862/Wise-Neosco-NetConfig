@@ -38,7 +38,7 @@ export function setDebugEnabled(v: boolean, header?: string) {
   if (v === on) return;
   if (!v) {
     debug("debug", "Debug logging switched off");
-    void flush();
+    void flushConsole();
   }
   on = v;
   try {
@@ -91,6 +91,14 @@ export function debug(kind: string, message: string) {
 
 let writing: Promise<void> = Promise.resolve();
 
+function flushConsole(): Promise<void> {
+  for (const [label, tap] of taps) {
+    flushRx(label, tap);
+    flushTyped(label, tap);
+  }
+  return flush();
+}
+
 export function flush(): Promise<void> {
   if (timer) clearTimeout(timer);
   timer = null;
@@ -102,7 +110,7 @@ export function flush(): Promise<void> {
   return writing;
 }
 
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => void flush());
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => void flushConsole());
 
 // ------------------------------------------------------------ console bytes
 
@@ -324,7 +332,7 @@ export async function clearDebugLog(): Promise<void> {
 
 /** Save the whole log as one text file. */
 export async function exportDebugLog(name: string): Promise<boolean> {
-  await flush();
+  await flushConsole();
   if (isNative()) return invoke<boolean>("debuglog_export", { name });
   return saveFile(name, new TextEncoder().encode(await webAll()), "text/plain");
 }

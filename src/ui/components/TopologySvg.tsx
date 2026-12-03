@@ -75,6 +75,8 @@ export const TOPO_DARK: TopoPalette = {
   neutral: "#8d8f97",
 };
 
+export type DiagramView = "wiring" | "details" | "equipment";
+
 export const PAD = 40;
 const LEGEND_H = 34;
 
@@ -86,12 +88,18 @@ export const TopologySvg = memo(function TopologySvg({
   selected = null,
   labels = false,
   detail = true,
+  mode = "details",
+  portsByDevice,
+  connectionMarks,
   port = "",
   onNode,
   onHover,
   palette: P = TOPO_LIGHT,
 }: {
   detail?: boolean;
+  mode?: DiagramView;
+  portsByDevice?: ReadonlyMap<string, string[]>;
+  connectionMarks?: ReadonlyMap<string, string>;
   port?: string;
   palette?: TopoPalette;
   layout: Layout;
@@ -149,10 +157,10 @@ export const TopologySvg = memo(function TopologySvg({
                 d={e.d}
                 fill="none"
                 stroke={rootColor(layout, e.root)}
-                strokeWidth={focus && touches(e) ? 3.2 : 2}
+                strokeWidth={focus && touches(e) ? 3.5 : mode === "wiring" ? 2.6 : 2}
                 strokeDasharray={e.fiber ? fiberDash : copperDash}
                 strokeLinejoin="round"
-                opacity={touches(e) ? 1 : 0.15}
+                opacity={touches(e) ? 1 : 0.2}
               />
             </g>
           ))}
@@ -160,6 +168,10 @@ export const TopologySvg = memo(function TopologySvg({
           const role = String(n.sw.role ?? "Other");
           const dim = focus && n.id !== focus && !linked.has(n.id);
           const kind = n.kind ?? "Switch";
+          const mark = connectionMarks?.get(n.id);
+          const ports = portsByDevice?.get(n.id) ?? [];
+          const equipment = mode === "equipment" && ports.length > 0;
+          const markColor = mark === "connected" ? "#32b875" : mark === "comparison" ? "#555e6c" : "#a0a7b1";
           return (
             <g
               key={n.id}
@@ -171,6 +183,7 @@ export const TopologySvg = memo(function TopologySvg({
               onPointerLeave={onHover ? () => onHover(null) : undefined}
               data-node={n.id}
             >
+              {mode === "equipment" && <path d={`M0 6l9-8h${NODE_W-2}v${NODE_H-2}l-7 8z`} fill={P.cardLine} stroke={P.nodeLine} />}
               <rect
                 width={NODE_W}
                 height={NODE_H}
@@ -180,7 +193,8 @@ export const TopologySvg = memo(function TopologySvg({
                 strokeWidth={n.id === selected ? 2.5 : 1}
               />
               <rect width={NODE_W} height={5} rx={2} fill={ROLE_COLOR[role] ?? ROLE_COLOR.Other} />
-              {n.root && !n.core && <circle cx={NODE_W - 12} cy={17} r={5} fill={rootColor(layout, n.root)} />}
+              {mark && <circle cx={NODE_W - 12} cy={17} r={5} fill={markColor} stroke={P.node} aria-label={mark} />}
+              {!mark && n.root && !n.core && <circle cx={NODE_W - 12} cy={17} r={5} fill={rootColor(layout, n.root)} />}
               <path
                 transform="translate(8,11) scale(.85)"
                 d={glyphs[kind] ?? glyphs.Other}
@@ -190,19 +204,23 @@ export const TopologySvg = memo(function TopologySvg({
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
+              {equipment && ports.slice(0, 52).map((port, index) => (
+                <rect key={port} x={10 + (index % 26) * 7.3} y={45 + Math.floor(index / 26) * 7} width={5.5} height={5} rx={.8}
+                  fill={P.card} stroke={P.sub} data-port={port}><title>{port}</title></rect>
+              ))}
               <title>
                 {String(n.sw.name)} · {kind}
               </title>
               <text x={33} y={25} fontSize={14} fontWeight={700} fill={P.text}>
                 {String(n.sw.name).length > 21 ? String(n.sw.name).slice(0, 20) + "…" : String(n.sw.name)}
               </text>
-              {detail && (
+              {detail && mode !== "wiring" && (
                 <text x={10} y={42} fontSize={11} fill={P.sub}>
                   {[n.sw.model, n.sw.mgmtIp || n.sw.ip].filter(Boolean).join("  ·  ").slice(0, 34)}
                 </text>
               )}
               <text x={10} y={56} fontSize={11} fill={P.sub2}>
-                {detail ? [n.sw.type || role, n.sw.vlan && `VLAN ${n.sw.vlan}`].filter(Boolean).join(" · ") : ""}
+                {detail && mode === "details" ? [n.sw.type || role, n.sw.vlan && `VLAN ${n.sw.vlan}`].filter(Boolean).join(" · ") : ""}
               </text>
             </g>
           );

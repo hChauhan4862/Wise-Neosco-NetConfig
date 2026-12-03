@@ -7,6 +7,41 @@ mod links;
 
 use tauri::Manager;
 
+#[derive(Default)]
+struct DisplayAwake(std::sync::Mutex<Option<keepawake::KeepAwake>>);
+
+impl DisplayAwake {
+    fn set(&self, enabled: bool) -> Result<(), String> {
+        let mut awake = self.0.lock().map_err(|e| e.to_string())?;
+        if !enabled {
+            *awake = None;
+        } else if awake.is_none() {
+            *awake = Some(
+                keepawake::Builder::default()
+                    .display(true)
+                    .reason("A device console is connected")
+                    .app_name("Wise Neosco NetConfig")
+                    .app_reverse_domain("com.wiseneosco.netconfig")
+                    .create()
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn keep_display_awake(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    // Windows ties the display request to the thread that creates it.
+    let handle = app.clone();
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = send.send(handle.state::<DisplayAwake>().set(enabled));
+    })
+    .map_err(|e| e.to_string())?;
+    receive.await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn save_file(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -107,12 +142,14 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(kv::Kv::open(&dir.join("data.sqlite"))?);
             app.manage(links::Links::default());
+            app.manage(DisplayAwake::default());
             let logs = app.path().app_log_dir().unwrap_or_else(|_| dir.join("logs"));
             app.manage(debuglog::DebugLog::new(logs.join("debug")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             save_file,
+            keep_display_awake,
             kv::kv_get,
             kv::kv_set,
             kv::kv_del,

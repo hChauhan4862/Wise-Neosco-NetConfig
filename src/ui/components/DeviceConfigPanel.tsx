@@ -217,7 +217,7 @@ export function DeviceConfigPanel({
           <button className="primary" disabled={!canRun || !!busy} onClick={() => void readNow()} title={canRun ? "" : "Connect and log in first"}>
             {read ? "Read again" : "Read config"}
           </button>
-          <DeviceActions
+          <DeviceActions transport={link?.kind}
             ready={canRun && !busy}
             read={read}
             login={login}

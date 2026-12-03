@@ -23,6 +23,7 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 serialport = "4.10.1"
 russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "net", "macros"] }
+keepawake = "0.6.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

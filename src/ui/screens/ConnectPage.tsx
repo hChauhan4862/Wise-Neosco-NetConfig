@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CliSession, CliError, type Login, type LoginPolicy } from "../../core/cli/session";
 import { baudOrder, openAutoBaud, type Link } from "../../core/cli/link";
 import { ConsoleWatch, classify, describeState, loggedIn as isLoggedIn, needsLogin, type ConsoleState } from "../../core/cli/console";
+import { ConnectionDot } from "../components/ConnectionDot";
 import { LoginAsk, type Ask } from "../components/LoginAsk";
 import { isDefaultCredentialName, normKey, type Row } from "../../core/schema";
 import {
@@ -17,7 +18,7 @@ import {
 import { saveFile } from "../../platform/native";
 import { fileStamp, safeName, useApp } from "../state";
 import { getParam, setParams, useFlag, useParam } from "../url";
-import { setActiveConnection } from "../connection";
+import { reportInventoryConnection, connectionMark, useInventoryConnection, setActiveConnection } from "../connection";
 import { Terminal, type TerminalHandle } from "../components/Terminal";
 import { CLEAR_KEY } from "../shortcuts";
 import { DeviceConfigPanel, type DeviceInfo } from "../components/DeviceConfigPanel";
@@ -438,6 +439,18 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
     },
     [device],
   );
+  const connection = useInventoryConnection(site.id);
+  useEffect(() => {
+    if (!link || !device) return;
+    const candidates = switches.filter(fits);
+    const deviceSerial = normKey(device.serial);
+    const serialMatches = deviceSerial ? candidates.filter(row => normKey(row.serial) === deviceSerial) : [];
+    const hostnameMatches = candidates.filter(row => normKey(device.hostname) && normKey(row.name) === normKey(device.hostname) &&
+      (!deviceSerial || !row.serial || normKey(row.serial) === deviceSerial));
+    const exact = serialMatches.length === 1 ? serialMatches[0] : !serialMatches.length && hostnameMatches.length === 1 ? hostnameMatches[0] : null;
+    reportInventoryConnection({ siteId: site.id, exact: normKey(exact?.name), selected: normKey(switchName), model: device.model ?? String(exact?.model ?? "") });
+    return () => reportInventoryConnection(null);
+  }, [link, device, switches, fits, site.id, switchName]);
   const groups = useMemo(() => {
     type Item = { name: string; model: string; location: string; ip: string; role: string; fits: boolean; match: string };
     const rows: Item[] = switches
@@ -561,7 +574,7 @@ export function ConnectPage({ visible = true }: { visible?: boolean }) {
                     }
                     aria-current={active ? "true" : undefined}
                   >
-                    <span className="side-name">{s.name}</span>
+                    <span className="side-name"><ConnectionDot mark={connectionMark(connection, s)} />{s.name}</span>
                     <span className="side-model">
                       {s.model || "model?"}
                       {s.match && <span className="side-match"> · {s.match}</span>}

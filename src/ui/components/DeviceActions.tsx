@@ -22,10 +22,11 @@ export interface ReadInfo {
   identity: { model: string | null; serial: string | null; version: string | null };
 }
 
-type Dialog = "clock" | "login" | "reset" | null;
+type Dialog = "clock" | "login" | "reset" | "access" | null;
 
 export function DeviceActions({
   ready,
+  transport,
   read,
   login,
   credentials,
@@ -40,6 +41,7 @@ export function DeviceActions({
 }: {
   /** Logged in and the console is free. */
   ready: boolean;
+  transport: string | undefined;
   read: ReadInfo | null;
   /** The login used for this connection (null after a manual login). */
   login: Login | null;
@@ -138,6 +140,10 @@ export function DeviceActions({
             <b>Change login…</b>
             <span className="muted small">Username and password from Credentials</span>
           </button>
+          <button role="menuitem" disabled={!enabled || read?.cfg.family !== "c1300"} onClick={() => open("access")}>
+            <b>Remote access…</b>
+            <span className="muted small">SSH, SSH password authentication, and Telnet (Catalyst 1300)</span>
+          </button>
           <hr />
           <button role="menuitem" className="menu-danger" disabled={!enabled} onClick={() => open("reset")}>
             <b>Factory reset…</b>
@@ -160,6 +166,17 @@ export function DeviceActions({
             });
           }}
         />
+      )}
+      {dialog === "access" && read && (
+        <RemoteAccess read={read} transport={transport} onClose={() => setDialog(null)} onSave={commands => {
+          setDialog(null);
+          void run("Updating remote access…", async session => {
+            await session.configure(commands);
+            await session.save();
+            await reread(session);
+            note("Remote access settings saved.");
+          });
+        }} />
       )}
       {dialog === "login" && read && (
         <LoginDialog
@@ -217,6 +234,40 @@ function Modal({ title, danger, children, onClose, onSubmit }: { title: string; 
       </form>
     </div>,
     document.body,
+  );
+}
+
+const ACCESS_SERVICES = [
+  { key: "ssh", command: "ip ssh server", label: "SSH server" },
+  { key: "password", command: "ip ssh password-auth", label: "SSH password authentication" },
+  { key: "telnet", command: "ip telnet server", label: "Telnet server" },
+] as const;
+
+function RemoteAccess({ read, transport, onClose, onSave }: {
+  read: ReadInfo;
+  transport: string | undefined;
+  onClose: () => void;
+  onSave: (commands: string[]) => void;
+}) {
+  const configured = useMemo(() => new Set(read.running.split(/\r?\n/).map(line => line.trim().toLowerCase())), [read.running]);
+  const [values, setValues] = useState(() => Object.fromEntries(ACCESS_SERVICES.map(service => [service.key, configured.has(service.command)])));
+  const changed = ACCESS_SERVICES.filter(service => values[service.key] !== configured.has(service.command));
+  return (
+    <Modal title="Device remote access" onClose={onClose} onSubmit={() => {
+      if (changed.length) onSave(changed.map(service => values[service.key] ? service.command : `no ${service.command}`));
+    }}>
+      {ACCESS_SERVICES.map(service => {
+        const inUse = service.key === transport || (transport === "ssh" && service.key === "password");
+        return <p key={service.key}><label className="check">
+          <input type="checkbox" checked={values[service.key]} disabled={inUse || (service.key === "password" && !values.ssh)}
+            onChange={e => setValues({ ...values, [service.key]: e.target.checked })} />
+          {service.label}
+        </label></p>;
+      })}
+      {(transport === "ssh" || transport === "telnet") && <p className="small muted">Use the serial console to change settings for the active connection.</p>}
+      {values.telnet && <p className="small muted">Telnet sends credentials in plain text.</p>}
+      <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!changed.length}>Save settings</button></div>
+    </Modal>
   );
 }
 

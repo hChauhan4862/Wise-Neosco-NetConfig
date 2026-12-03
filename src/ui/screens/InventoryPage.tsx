@@ -4,6 +4,8 @@ import { DEFAULT_CREDENTIAL, TABLES, TABLE, cellText, rowKey, type Row, type Tab
 import { useApp } from "../state";
 import { RowEditor } from "../components/RowEditor";
 import type { Issue } from "../../core/validate";
+import { ConnectionDot } from "../components/ConnectionDot";
+import { connectionMark, useInventoryConnection } from "../connection";
 import { OverviewTree } from "../components/OverviewTree";
 import { useSuggestions } from "../components/suggest";
 import { setParams, useFlag, useParam } from "../url";
@@ -18,6 +20,7 @@ type Tab = TableId | "overview";
 export function InventoryPage() {
   const app = useApp();
   const site = app.site!;
+  const connection = useInventoryConnection(site.id);
   const [tabParam] = useParam("tab", "overview");
   const tab: Tab = tabParam === "overview" || TABLES.some((t) => t.id === tabParam) ? (tabParam as Tab) : "overview";
   const setTab = (t: Tab) => setParams({ tab: t === "overview" ? null : t, q: null, only: null });
@@ -224,6 +227,7 @@ export function InventoryPage() {
                     const v = cellText(c, r[c.key]);
                     return (
                       <td key={c.key} className={ci.length ? (ci.some((i) => i.severity === "error") ? "cell-bad" : "cell-warn") : ""} title={ci.map((i) => i.message).join("\n")}>
+                        {tableTab === "switches" && c.key === "name" && <ConnectionDot mark={connectionMark(connection, r)} />}
                         {c.type === "password" && v && !showPw ? "••••••" : v}
                         {c.key === "reset" && r.reset === true && " ★"}
                       </td>

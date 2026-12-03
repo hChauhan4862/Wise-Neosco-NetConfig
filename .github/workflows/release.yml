@@ -112,7 +112,8 @@ jobs:
           # old installs of a different app would find it through this repository's URL.
           dir=$(mktemp -d)
           if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir"; then
-            mv "$dir/latest.json" "$dir/updates.json"
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""' > "$dir/notes.txt"
+            jq --rawfile notes "$dir/notes.txt" '.notes = $notes' "$dir/latest.json" > "$dir/updates.json"
             gh release upload "$TAG" "$dir/updates.json" --repo "$GITHUB_REPOSITORY" --clobber
             gh release delete-asset "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --yes
           fi
