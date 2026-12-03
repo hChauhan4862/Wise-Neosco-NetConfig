@@ -55,8 +55,6 @@ export type WireSpacing = "tight" | "normal" | "wide";
 export interface DiagramOptions {
   device?: DeviceStyle;
   spacing?: WireSpacing;
-  /** Leave endpoints out; each switch then shows how many it has. */
-  hideEndpoints?: boolean;
   /** Only these devices (filters, "parents and children" view). */
   only?: Set<string> | null;
   /** Show the locations from the Locations sheet even when nothing is placed there yet. */
@@ -225,17 +223,11 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       const name = String(l.name ?? "");
       if (name && (!location || same(name, location))) groups.set(normKey(name), { name, rows: [] });
     }
-  const endpointCount = new Map<string, number>();
   for (const [endpoint, rows] of [
     [false, backbone.nodes.map((n) => n.sw)],
     [true, t.endpoints],
   ] as const) {
     for (const row of rows) {
-      if (endpoint && opts.hideEndpoints) {
-        const k = normKey(row.switch);
-        if (k) endpointCount.set(k, (endpointCount.get(k) ?? 0) + 1);
-        continue;
-      }
       if (!keep(endpoint ? endpointId(row.name) : normKey(row.name))) continue;
       const name = String(row.location || "(no location)");
       if (location && !same(name, location)) continue;
@@ -413,7 +405,6 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       const core = !endpoint && Boolean(parent?.core);
       const modelKind = models.get(normKey(row.model))?.kind;
       const kind = String((endpoint && row.type && row.type !== "Other" ? row.type : modelKind) || row.type || (endpoint ? "Other" : "Switch"));
-      const hidden = endpointCount.get(id);
       nodes.push({
         id,
         kind,
@@ -427,7 +418,7 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
         card: cards.length,
         core,
         root: parent?.core ? parent.id : (parent?.root ?? null),
-        summary: hidden ? [{ type: "endpoint", count: hidden }] : [],
+        summary: [],
         anchor: endpoint ? anchorOf.get(id) : undefined,
       });
       card.core ||= core;
@@ -496,11 +487,23 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
   const isFiber = (notes: string, a?: PanelPort, b?: PanelPort) => /fiber|fibre|sfp|optic/i.test(notes) || Boolean(a?.sfp && (!b || b.sfp));
 
   const slots = new Map<string, number>();
+  // One band of lanes per core switch: cables of different colours never share a lane.
+  const rootOrder = backbone.roots;
+  const laneCount = new Map<string, number>();
+  const laneFor = (root: string | null) => {
+    const per = Math.max(1, Math.floor(gap.lanes / (rootOrder.length + 1)));
+    const at = root ? rootOrder.indexOf(root) : rootOrder.length;
+    const idx = at < 0 ? rootOrder.length : at;
+    const base = Math.min(gap.lanes - 1, idx * per);
+    const n = laneCount.get(root ?? "") ?? 0;
+    laneCount.set(root ?? "", n + 1);
+    return Math.min(gap.lanes - 1, base + (n % per));
+  };
   function wire(link: GraphLink, a: string, b: string) {
     const from = index.get(a),
       to = index.get(b);
     if (!from || !to) return;
-    const lane = edges.length % gap.lanes;
+    const lane = laneFor(from.root ?? to.root);
     const fw = from.w ?? NODE_W;
     const fh = from.h ?? NODE_H,
       th = to.h ?? NODE_H;

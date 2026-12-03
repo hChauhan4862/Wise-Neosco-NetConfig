@@ -2529,6 +2529,11 @@ button.is-on {
   gap: 4px;
   padding: 6px 8px;
 }
+.filter-actions {
+  display: flex;
+  gap: 14px;
+  padding: 2px 0 4px;
+}
 .filter-pop label:not(.check) {
   display: flex;
   flex-direction: column;

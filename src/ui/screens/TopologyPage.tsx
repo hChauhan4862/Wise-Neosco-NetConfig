@@ -99,7 +99,6 @@ export function TopologyPage() {
   const [spacingParam, setSpacing] = useParam("wires", "normal");
   const spacing: WireSpacing = SPACINGS.some((v) => v.id === spacingParam) ? (spacingParam as WireSpacing) : "normal";
   const [legendOpen, setLegendOpen] = useLegendOpen();
-  const [hideEndpoints, setHideEndpoints] = useFlag("noep", false);
   const [hiddenParam, setHidden] = useParam("hide", "");
   const hiddenKinds = useMemo(() => new Set(hiddenParam.split(",").filter(Boolean)), [hiddenParam]);
   const [vlanParam, setVlan] = useParam("vlan", "");
@@ -137,7 +136,7 @@ export function TopologyPage() {
         .map((n) => n.id),
     );
   }, [all, t, line, hiddenKinds, onlyConn, conn]);
-  const opts = useMemo(() => ({ device, spacing, hideEndpoints, only, emptyAreas: true }), [device, spacing, hideEndpoints, only]);
+  const opts = useMemo(() => ({ device, spacing, only, emptyAreas: true }), [device, spacing, only]);
   const layout = useMemo(() => diagramLayout(t, positions, location, opts), [t, positions, location, opts]);
   const marks = useMemo(() => {
     const m = new Map<string, Mark>();
@@ -525,8 +524,8 @@ export function TopologyPage() {
     const wire = (e.target as Element).closest("[data-edge]")?.getAttribute("data-edge");
     const edge = wire && layout.edges.find((edge) => edge.id === wire);
     if (edge) {
+      // Selecting a cable highlights its switch in place; never re-centre the drawing.
       select(edge.a, edge.link.aPort);
-      focusNode(edge.a);
     } else {
       select(node ?? null, (node && (e.target as Element).closest("[data-port]")?.getAttribute("data-port")) || "");
       if (node && size.w < 760) focusNode(node);
@@ -598,11 +597,9 @@ export function TopologyPage() {
     setPlacing(null);
   };
   const setDevice = (d: DeviceStyle) => {
-    fitted.current = true;
     setViewParam(d === "detailed" ? "" : d);
   };
   const toggleLine = (id: string) => {
-    fitted.current = true;
     setLine(line === id ? "" : id);
   };
   const connectTo = (id: string) => {
@@ -725,7 +722,6 @@ export function TopologyPage() {
                     className={spacing === v.id ? "active" : ""}
                     title={v.help}
                     onClick={() => {
-                      fitted.current = true;
                       setSpacing(v.id === "normal" ? "" : v.id);
                     }}
                   >
@@ -740,7 +736,6 @@ export function TopologyPage() {
         <select
           value={location}
           onChange={(e) => {
-            fitted.current = true;
             select(null);
             setLocation(e.target.value);
           }}
@@ -771,10 +766,18 @@ export function TopologyPage() {
             <option key={n.id} value={String(n.sw.name)} />
           ))}
         </datalist>
-        <Popover label="Show" title="Which devices, and a VLAN to highlight" active={hiddenKinds.size > 0 || hideEndpoints || !!vlan}>
+        <Popover label="Show" title="Which devices, and a VLAN to highlight" active={hiddenKinds.size > 0 || !!vlan}>
           {() => (
             <div className="filter-pop">
               <b className="small">Devices</b>
+              <div className="filter-actions">
+                <button type="button" className="linkish small" onClick={() => setHidden("")}>
+                  Select all
+                </button>
+                <button type="button" className="linkish small" onClick={() => setHidden(kinds.map(([k]) => k).join(","))}>
+                  Deselect all
+                </button>
+              </div>
               {kinds.map(([k, n]) => (
                 <label key={k} className="check">
                   <input
@@ -784,16 +787,12 @@ export function TopologyPage() {
                       const next = new Set(hiddenKinds);
                       if (e.target.checked) next.delete(k);
                       else next.add(k);
-                      fitted.current = true;
                       setHidden([...next].join(","));
                     }}
                   />
                   {k} <span className="muted">{n}</span>
                 </label>
               ))}
-              <label className="check" title="Endpoints are left out; each switch shows how many it has">
-                <input type="checkbox" checked={hideEndpoints} onChange={(e) => ((fitted.current = true), setHideEndpoints(e.target.checked))} /> Switches only (count endpoints)
-              </label>
               <hr />
               <label>
                 <b className="small">Highlight a VLAN</b>
@@ -809,7 +808,7 @@ export function TopologyPage() {
             </div>
           )}
         </Popover>
-        <MarkFilter c={conn} on={onlyConn} set={(v) => ((fitted.current = true), setOnlyConn(v))} count={all.nodes.filter((n) => !n.id.startsWith("endpoint:") && markOf(conn, n.sw)).length} />
+        <MarkFilter c={conn} on={onlyConn} set={setOnlyConn} count={all.nodes.filter((n) => !n.id.startsWith("endpoint:") && markOf(conn, n.sw)).length} />
         <span className="grow" />
         <span className="muted small topo-stats">
           {layout.nodes.length} devices · {linkCount} links{unlinked ? ` · ${unlinked} without a link` : ""}

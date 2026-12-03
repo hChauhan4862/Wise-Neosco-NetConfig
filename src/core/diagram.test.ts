@@ -153,16 +153,13 @@ describe("diagram views", () => {
     expect(diagramLayout(other).nodes.find((n) => n.id === endpointId("CAM-001"))!.anchor).toBeUndefined();
   });
 
-  it("puts more room between devices and cables with wide spacing, and can hide endpoints", () => {
+  it("puts more room between devices and cables with wide spacing", () => {
     const { tables } = sampleSite();
     const normal = diagramLayout(tables);
     const tight = diagramLayout(tables, {}, "", { spacing: "tight" });
     const wide = diagramLayout(tables, {}, "", { spacing: "wide" });
     expect(tight.width * tight.height).toBeLessThan(normal.width * normal.height);
     expect(wide.width * wide.height).toBeGreaterThan(normal.width * normal.height);
-    const bare = diagramLayout(tables, {}, "", { hideEndpoints: true });
-    expect(bare.nodes.map((n) => n.id).sort()).toEqual(["access-1", "access-2", "core-l3"]);
-    expect(bare.nodes.find((n) => n.id === "access-2")!.summary).toEqual([{ type: "endpoint", count: 2 }]);
   });
 
   it("keeps a device's parents and children, not its siblings", () => {
@@ -190,5 +187,18 @@ describe("diagram edits", () => {
     expect(next.endpoints.find((e) => e.name === "CAM-001")).toMatchObject({ switch: null, port: null });
     const cam = tables.endpoints.find((e) => e.name === "CAM-001")!;
     expect(removeDevice(tables, cam, true).endpoints.map((e) => e.name)).not.toContain("CAM-001");
+  });
+});
+
+describe("diagram export colours", () => {
+  it("draws no highlight casing when nothing is selected, so no cable covers another", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { TopologySvg } = await import("../ui/components/TopologySvg");
+    const { tables } = sampleSite();
+    const layout = diagramLayout(tables);
+    const casings = (svg: string) => (svg.match(/<path[^>]*stroke="#ffffff"/g) ?? []).length;
+    expect(casings(renderToStaticMarkup(createElement(TopologySvg, { layout, selected: null, legend: false })))).toBe(0);
+    expect(casings(renderToStaticMarkup(createElement(TopologySvg, { layout, selected: "core-l3", legend: false })))).toBeGreaterThan(0);
   });
 });

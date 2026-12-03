@@ -443,9 +443,10 @@ export const TopologySvg = memo(function TopologySvg({
   legend?: boolean;
 }) {
   const focus = hover ?? selected;
+  const emphasized = !!focus || !!highlight;
   const touches = (e: Layout["edges"][number]) =>
     !focus || (e.a === focus && (!port || samePort(e.link.aPort, port))) || (e.b === focus && (!port || samePort(e.link.bPort, port)));
-  const lit = (e: Layout["edges"][number]) => touches(e) && (!highlight || (highlight.has(e.a) && highlight.has(e.b)));
+  const lit = (e: Layout["edges"][number]) => emphasized && touches(e) && (!highlight || (highlight.has(e.a) && highlight.has(e.b)));
   const linked = new Set<string>();
   if (focus) for (const e of layout.edges) if (touches(e)) linked.add(e.a).add(e.b);
   // Ports with a cable in the drawing (their LED is lit on a front panel).
@@ -497,7 +498,7 @@ export const TopologySvg = memo(function TopologySvg({
                   strokeWidth={width}
                   strokeDasharray={e.fiber ? undefined : COPPER_DASH}
                   strokeLinejoin="round"
-                  opacity={on ? 1 : 0.15}
+                  opacity={emphasized && !on ? 0.15 : 1}
                 />
               </g>
             );
@@ -514,7 +515,6 @@ export const TopologySvg = memo(function TopologySvg({
           const h = n.h ?? NODE_H;
           const mark = marks?.get(n.id);
           const name = String(n.sw.name);
-          const hidden = n.summary.find((x) => x.type === "endpoint")?.count;
           const isSel = n.id === selected;
           const endpoint = n.id.startsWith("endpoint:");
           const style: DeviceStyle = n.panel ? device : endpoint && device === "panel" ? "compact" : device === "panel" || device === "full" ? "detailed" : device;
@@ -551,14 +551,7 @@ export const TopologySvg = memo(function TopologySvg({
                 <DetailCard n={n} w={w} h={h} P={P} detail={detail} selected={isSel} />
               )}
               {mark && <circle cx={w - 1} cy={1} r={5} fill={MARK_COLOR[mark]} stroke={P.paper} strokeWidth={1.5} />}
-              <title>
-                {name} · {glyphKind(n.sw, n.kind)}
-              </title>
-              {hidden ? (
-                <text x={w} y={h + 13} fontSize={10.5} fill={P.sub} textAnchor="end">
-                  +{hidden} device{hidden === 1 ? "" : "s"}
-                </text>
-              ) : null}
+              <title>{`${name} · ${glyphKind(n.sw, n.kind)}`}</title>
               {editing && (
                 <g data-handle={n.id} style={{ cursor: "crosshair" }}>
                   <title>Drag to another device to connect a cable</title>
