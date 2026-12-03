@@ -14,7 +14,7 @@ import { SettingsPage } from "./ui/screens/SettingsPage";
 import { TopologyPage } from "./ui/screens/TopologyPage";
 import { Brand } from "./ui/components/Brand";
 import { Icon, type IconName } from "./ui/components/Icon";
-import { ALT, dialogOpen, typing } from "./ui/shortcuts";
+import { ALT, MOD, dialogOpen, isMac, typing } from "./ui/shortcuts";
 import { ShortcutsDialog } from "./ui/components/Shortcuts";
 import { installUpdate, useStartupUpdateCheck, useUpdate } from "./ui/updates";
 import { useParam } from "./ui/url";
@@ -147,6 +147,8 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
     exportExcel: () => site && void app.exportSite(site),
     lock: logout,
     help: () => setHelp((h) => !h),
+    undo: () => void app.undo(),
+    redo: () => void app.redo(),
   });
   const unsaved = site && site.updatedAt > (site.exportedAt ?? 0) && Object.values(site.tables).some((t) => t.length > 0);
 
@@ -203,6 +205,7 @@ function Shell({ locked, logout }: { locked: boolean; logout: () => void }) {
               <option value={MANAGE_SITES}>Manage sites…</option>
             </select>
           </label>
+          {site && page !== "sites" && <UndoRedo />}
           <UpdateButton />
           <ProfileMenu onSettings={()=>go("settings")} onHelp={()=>setHelp(true)} onLogout={logout} />
         </header>
@@ -268,7 +271,16 @@ function ProfileMenu({onSettings,onHelp,onLogout}:{onSettings:()=>void;onHelp:()
 }
 
 /** App-wide keys (page keys live on their pages). Single keys never fire while typing. */
-function useShortcuts(h: { page: (i: number) => void; settings: () => void; sites: () => void; exportExcel: () => void; lock: () => void; help: () => void }) {
+function useShortcuts(h: {
+  page: (i: number) => void;
+  settings: () => void;
+  sites: () => void;
+  exportExcel: () => void;
+  lock: () => void;
+  help: () => void;
+  undo: () => void;
+  redo: () => void;
+}) {
   const ref = useRef(h);
   ref.current = h;
   useEffect(() => {
@@ -290,6 +302,14 @@ function useShortcuts(h: { page: (i: number) => void; settings: () => void; site
         focusSearch();
         return;
       }
+      // Undo / redo of the site data. In a text field the field's own undo runs instead.
+      const key = e.key.toLowerCase();
+      if ((isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && (key === "z" || (key === "y" && !isMac)) && !typing(e) && !dialogOpen()) {
+        e.preventDefault();
+        if (key === "y" || e.shiftKey) k.redo();
+        else k.undo();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
       if (e.key === "?") {
         e.preventDefault();
@@ -302,6 +322,28 @@ function useShortcuts(h: { page: (i: number) => void; settings: () => void; site
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+}
+
+/** Undo / redo of the open site, named after the step they take. */
+function UndoRedo() {
+  const app = useApp();
+  const { undo, redo } = app.undoState;
+  return (
+    <div className="undo-redo" role="group" aria-label="Undo and redo">
+      <button className="icon-btn" disabled={!undo} onClick={() => void app.undo()} title={undo ? `Undo: ${undo} (${MOD} Z)` : "Nothing to undo"} aria-label={undo ? `Undo: ${undo}` : "Undo"}>
+        <Icon name="undo" size={16} />
+      </button>
+      <button
+        className="icon-btn"
+        disabled={!redo}
+        onClick={() => void app.redo()}
+        title={redo ? `Redo: ${redo} (${isMac ? "⌘ Shift Z" : "Ctrl Y"})` : "Nothing to redo"}
+        aria-label={redo ? `Redo: ${redo}` : "Redo"}
+      >
+        <Icon name="redo" size={16} />
+      </button>
+    </div>
+  );
 }
 
 /** The first visible search box of the current page. */

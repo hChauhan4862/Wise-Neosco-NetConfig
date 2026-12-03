@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Store, type Settings } from "../core/store";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Store, type Settings, type Snapshot } from "../core/store";
 import type { Site } from "../core/schema";
 import { validate, type Issue } from "../core/validate";
 import { topologySvg } from "./topoImage";
@@ -19,6 +19,14 @@ export interface AppState {
   /** Save the site; the previous version is snapshotted first with `reason`. */
   /** `backedUp`: the result is already in an Excel file (e.g. the file just imported), so no export reminder. */
   saveSite(site: Site, reason: string, opts?: { backedUp?: boolean }): Promise<Site>;
+  /** What undo / redo would do on the open site (the action's name), null when nothing. */
+  undoState: { undo: string | null; redo: string | null };
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  /** Make a History version the current data. */
+  restore(v: Snapshot): Promise<void>;
+  /** Delete the open site's versions, keeping one "History cleanup" version. */
+  clearHistory(): Promise<void>;
   selectSite(id: string): Promise<void>;
   reload(): Promise<void>;
   exportSite(site: Site, opts?: { asOf?: number; suffix?: string }): Promise<void>;
@@ -94,19 +102,68 @@ export function AppProvider({
 
   const issues = useMemo(() => (site ? validate(site.tables) : []), [site]);
 
+  const put = useCallback((saved: Site) => {
+    setSites((list) => {
+      const rest = list.filter((x) => x.id !== saved.id);
+      return [...rest, saved].sort((a, b) => a.info.name.localeCompare(b.info.name));
+    });
+  }, []);
+
   const saveSite = useCallback(
     async (s: Site, reason: string, opts: { backedUp?: boolean } = {}) => {
       debug("data", `Save ${s.info.name}: ${reason}${opts.backedUp ? " (already in Excel)" : ""}`);
       let saved = await store.saveSite(s, reason);
       if (opts.backedUp) saved = await store.markExported(saved);
-      setSites((list) => {
-        const rest = list.filter((x) => x.id !== saved.id);
-        return [...rest, saved].sort((a, b) => a.info.name.localeCompare(b.info.name));
-      });
+      put(saved);
       return saved;
     },
-    [store],
+    [store, put],
   );
+
+  // Undo / redo of the open site. Reads the names of the steps whenever the site changes.
+  const [undoState, setUndoState] = useState<AppState["undoState"]>({ undo: null, redo: null });
+  useEffect(() => {
+    let live = true;
+    if (!site) setUndoState({ undo: null, redo: null });
+    else void store.undoState(site).then((u) => live && setUndoState(u), () => live && setUndoState({ undo: null, redo: null }));
+    return () => {
+      live = false;
+    };
+  }, [site, store]);
+
+  const stepping = useRef(false);
+  const step = useCallback(
+    async (dir: "undo" | "redo") => {
+      if (!site || stepping.current) return;
+      stepping.current = true;
+      try {
+        const r = dir === "undo" ? await store.undo(site.id) : await store.redo(site.id);
+        if (!r) return;
+        debug("data", `${dir === "undo" ? "Undo" : "Redo"} ${site.info.name}: ${r.action}`);
+        put(r.site);
+        toast(`${dir === "undo" ? "Undone" : "Redone"}: ${r.action}`);
+      } catch (e) {
+        toast((e as Error).message, "error");
+      } finally {
+        stepping.current = false;
+      }
+    },
+    [site, store, put, toast],
+  );
+
+  const restore = useCallback(
+    async (v: Snapshot) => {
+      debug("data", `Restore ${v.site.info.name} to ${new Date(v.at).toISOString()}: ${v.reason}`);
+      put(await store.restore(v));
+    },
+    [store, put],
+  );
+
+  const clearHistory = useCallback(async () => {
+    if (!site) return;
+    debug("data", `Clear history of ${site.info.name}`);
+    put(await store.clearHistory(site.id));
+  }, [site, store, put]);
 
   const selectSite = useCallback(
     async (id: string) => {
@@ -155,7 +212,7 @@ export function AppProvider({
   if (!settings) return <div className="boot">Loading…</div>;
 
   return (
-    <Ctx.Provider value={{ store, settings, sites, site, issues, setSettings, saveSite, selectSite, reload, exportSite, lock: onLock, toast }}>
+    <Ctx.Provider value={{ store, settings, sites, site, issues, setSettings, saveSite, undoState, undo: () => step("undo"), redo: () => step("redo"), restore, clearHistory, selectSite, reload, exportSite, lock: onLock, toast }}>
       {children}
     </Ctx.Provider>
   );

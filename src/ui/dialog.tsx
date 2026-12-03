@@ -11,8 +11,11 @@ interface Request {
   message: string;
   okText: string;
   danger: boolean;
-  /** Prompt mode: the text the user must type, or "" for free text. */
-  input: { expect?: string; placeholder?: string } | null;
+  /**
+   * Prompt mode: `expect` is the text the user must type; `check` validates a password
+   * (the dialog stays open, with an error, until it passes or is cancelled).
+   */
+  input: { expect?: string; placeholder?: string; check?: (v: string) => Promise<boolean> } | null;
   resolve: (v: string | boolean | null) => void;
 }
 
@@ -42,6 +45,16 @@ export async function confirmDialog(message: string, opts: { title?: string; okT
   return (await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "OK", danger: !!opts.danger, input: null })) === true;
 }
 
+/** Ask for the app password before a risky action; true once the right one is entered. */
+export async function passwordConfirm(
+  message: string,
+  check: (password: string) => Promise<boolean>,
+  opts: { title?: string; okText?: string } = {},
+): Promise<boolean> {
+  const v = await open({ title: opts.title ?? "Confirm with the app password", message, okText: opts.okText ?? "Confirm", danger: true, input: { check } });
+  return typeof v === "string";
+}
+
 /** Ask the user to type `expect` exactly (e.g. ERASE or a site name). */
 export async function typeToConfirm(message: string, expect: string, opts: { title?: string; okText?: string } = {}): Promise<boolean> {
   const v = await open({ title: opts.title ?? "Please confirm", message, okText: opts.okText ?? "Delete", danger: true, input: { expect, placeholder: expect } });
@@ -57,15 +70,32 @@ export function DialogHost() {
     () => current,
   );
   const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const ok = useRef<HTMLButtonElement>(null);
   const inp = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setText("");
+    setErr(null);
     setTimeout(() => (r?.input ? inp.current?.focus() : ok.current?.focus()), 0);
   }, [r?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) return null;
-  const blocked = !!r.input?.expect && text !== r.input.expect;
-  const done = () => close(r.input ? text : true);
+  const secret = !!r.input?.check;
+  const blocked = (!!r.input?.expect && text !== r.input.expect) || (secret && (!text || checking));
+  const done = async () => {
+    if (r.input?.check) {
+      setChecking(true);
+      const good = await r.input.check(text);
+      setChecking(false);
+      debug("confirm", good ? "app password accepted" : "wrong app password");
+      if (!good) {
+        setErr("That is not the app password.");
+        inp.current?.select();
+        return;
+      }
+    }
+    close(r.input ? text : true);
+  };
   return (
     <div className="modal-back dialog-back" onMouseDown={(e) => e.target === e.currentTarget && close(r.input ? null : false)}>
       <form
@@ -74,7 +104,7 @@ export function DialogHost() {
         aria-labelledby="dlg-title"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!blocked) done();
+          if (!blocked) void done();
         }}
         onKeyDown={(e) => e.key === "Escape" && close(r.input ? null : false)}
       >
@@ -87,7 +117,20 @@ export function DialogHost() {
                 Type <b>{r.input.expect}</b> to confirm
               </span>
             )}
-            <input ref={inp} value={text} onChange={(e) => setText(e.target.value)} placeholder={r.input.placeholder} autoComplete="off" />
+            {secret && <span>App password</span>}
+            <input
+              ref={inp}
+              type={secret ? "password" : "text"}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setErr(null);
+              }}
+              placeholder={r.input.placeholder}
+              autoComplete={secret ? "current-password" : "off"}
+              aria-invalid={!!err}
+            />
+            {err && <small className="error">{err}</small>}
           </label>
         )}
         <div className="actions">

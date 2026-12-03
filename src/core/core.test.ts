@@ -108,7 +108,7 @@ describe("excel", () => {
 });
 
 describe("store", () => {
-  it("encrypts, keeps the last N snapshots, re-wraps the key, erases", async () => {
+  it("encrypts, keeps the last N versions, re-wraps the key, erases", async () => {
     const kv = idbKV(new IDBFactory());
     const store = await Store.setup(kv, "master-pass-1", 1000);
     const s = await store.settings();
@@ -118,11 +118,12 @@ describe("store", () => {
     for (let i = 0; i < 5; i++) site = await store.saveSite({ ...site, info: { ...site.info, notes: `v${i}` } }, `edit ${i}`);
     const hist = await store.history(site.id);
     expect(hist.length).toBe(3);
-    expect(hist[0].reason).toBe("edit 4");
-    expect(hist[0].site.info.notes).toBe("v3");
+    expect(hist[0].reason).toBe("Edit 4");
+    expect(hist[0].site.info.notes).toBe("v4");
+    expect(hist[0].key).toBe(site.head);
     // Saving the same data again adds no version.
     await store.saveSite({ ...site }, "no change");
-    expect((await store.history(site.id))[0].reason).toBe("edit 4");
+    expect((await store.history(site.id))[0].reason).toBe("Edit 4");
     // Size by kind of key.
     const u = await kv.usage();
     expect(u.groups.site.count).toBe(1);
@@ -137,9 +138,113 @@ describe("store", () => {
     const again = await Store.unlock(kv, "master-pass-2");
     expect((await again.site(site.id))?.info.notes).toBe("v4");
     const restored = await again.restore(hist[2]);
-    expect(restored.info.notes).toBe("v1");
+    expect(restored.info.notes).toBe("v2");
     await Store.erase(kv);
     expect(await Store.meta(kv)).toBeNull();
+  });
+});
+
+describe("history tree", () => {
+  const setup = async () => {
+    const kv = idbKV(new IDBFactory());
+    const store = await Store.setup(kv, "master-pass-1", 1000);
+    let site = await store.saveSite(sampleSite(), "create");
+    const edit = async (notes: string) => (site = await store.saveSite({ ...site, info: { ...site.info, notes } }, `Before setting notes ${notes}`));
+    return { kv, store, edit, id: site.id };
+  };
+
+  it("undo and redo move along the versions without adding any", async () => {
+    const { store, edit, id } = await setup();
+    await edit("a");
+    await edit("b");
+    const before = (await store.history(id)).length;
+    const u = await store.undo(id);
+    expect(u?.action).toBe("Setting notes b");
+    expect(u?.site.info.notes).toBe("a");
+    expect(await store.undoState(u!.site)).toEqual({ undo: "Setting notes a", redo: "Setting notes b" });
+    await store.undo(id);
+    expect((await store.site(id))?.info.notes).toBe(sampleSite().info.notes);
+    // The oldest version has nothing to go back to.
+    expect(await store.undo(id)).toBeNull();
+    expect((await store.redo(id))?.site.info.notes).toBe("a");
+    expect((await store.redo(id))?.site.info.notes).toBe("b");
+    expect(await store.redo(id)).toBeNull();
+    expect((await store.history(id)).length).toBe(before);
+  });
+
+  it("an edit after an undo starts a branch and ends redo", async () => {
+    const { store, edit, id } = await setup();
+    await edit("a");
+    await edit("b");
+    await store.undo(id);
+    const site = await edit("c");
+    expect(await store.undoState(site)).toEqual({ undo: "Setting notes c", redo: null });
+    const h = await store.history(id);
+    const byNotes = (n: string) => h.find((v) => v.site.info.notes === n)!;
+    // b and c are both children of a.
+    expect(byNotes("b").parent).toBe(byNotes("a").key);
+    expect(byNotes("c").parent).toBe(byNotes("a").key);
+    expect(site.head).toBe(byNotes("c").key);
+  });
+
+  it("restoring an earlier version of the branch lets redo walk forward", async () => {
+    const { store, edit, id } = await setup();
+    await edit("a");
+    await edit("b");
+    await edit("c");
+    const h = await store.history(id);
+    const a = h.find((v) => v.site.info.notes === "a")!;
+    const r = await store.restore(a);
+    expect(r.info.notes).toBe("a");
+    expect((await store.history(id)).length).toBe(h.length);
+    expect((await store.redo(id))?.site.info.notes).toBe("b");
+    expect((await store.redo(id))?.site.info.notes).toBe("c");
+  });
+
+  it("keeps export time and bookkeeping when moving between versions", async () => {
+    const { store, edit, id } = await setup();
+    await edit("a");
+    const exported = await store.markExported((await store.site(id))!);
+    await store.undo(id);
+    expect((await store.site(id))?.exportedAt).toBe(exported.exportedAt);
+  });
+
+  it("clears history to one cleanup version", async () => {
+    const { store, edit, id } = await setup();
+    await edit("a");
+    await edit("b");
+    const site = await store.clearHistory(id);
+    const h = await store.history(id);
+    expect(h.map((v) => v.reason)).toEqual(["History cleanup"]);
+    expect(h[0].parent).toBeNull();
+    expect(site.head).toBe(h[0].key);
+    expect(site.info.notes).toBe("b");
+    expect(await store.undo(id)).toBeNull();
+  });
+
+  it("turns 1.0 history (copies taken before each action) into a chain once", async () => {
+    const { kv, store, id } = await setup();
+    // Write the 1.0 layout by hand: the site without a current version, and "before" copies.
+    const vault = (store as unknown as { vault: { encrypt(v: unknown): Promise<string> } }).vault;
+    const cur = (await store.site(id))!;
+    for (const k of await kv.keys(`hist:${id}:`)) await kv.del(k);
+    const at = (n: number) => `hist:${id}:${String(n).padStart(15, "0")}`;
+    const info = (notes: string) => ({ ...cur, info: { ...cur.info, notes } });
+    await kv.set(at(1), await vault.encrypt({ at: 1, reason: "Before step one", site: info("0") }));
+    await kv.set(at(2), await vault.encrypt({ at: 2, reason: "Before step two", site: info("1") }));
+    const { head: _h, redo: _r, ...plain } = { ...cur, info: { ...cur.info, notes: "2" } };
+    void _h;
+    void _r;
+    await kv.set(`site:${id}`, await vault.encrypt(plain));
+    const h = await store.history(id);
+    expect(h.map((v) => [v.reason, v.site.info.notes])).toEqual([
+      ["Step two", "2"],
+      ["Step one", "1"],
+      ["Oldest kept version", "0"],
+    ]);
+    expect(h[0].parent).toBe(h[1].key);
+    expect(h[1].parent).toBe(h[2].key);
+    expect((await store.undo(id))?.site.info.notes).toBe("1");
   });
 });
 

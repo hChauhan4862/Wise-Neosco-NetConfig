@@ -427,6 +427,11 @@ main {
   font-size: var(--text-xs);
   margin-top: 2px;
 }
+.undo-redo {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
 .topbar .brand {
   flex: none;
   margin-right: 6px;
@@ -2065,6 +2070,92 @@ ins {
 }
 
 /* ---------------------------------------------------------------- history */
+.hist-table td {
+  vertical-align: top;
+}
+.hist-version {
+  display: flex;
+  gap: 6px;
+  padding-block: 0 !important;
+  padding-inline-start: 4px !important;
+  min-width: 260px;
+}
+.hgraph {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  min-height: 29px;
+}
+.hgraph svg {
+  display: block;
+  overflow: visible;
+}
+.hgraph line,
+.hgraph path {
+  stroke: var(--input);
+  stroke-width: 2;
+  fill: none;
+}
+.hgraph-rest {
+  position: absolute;
+  top: 29px;
+  bottom: 0;
+  width: 2px;
+  background: var(--input);
+}
+.hdot {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.hdot.main {
+  fill: var(--muted);
+}
+.hdot.current {
+  fill: var(--accent);
+  stroke: var(--accent-surface);
+  stroke-width: 3;
+}
+.hdot.undone {
+  stroke: var(--accent);
+  stroke-dasharray: 2.5 2;
+}
+.hist-what {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-block: 9px;
+  min-width: 0;
+}
+.hist-branch .hist-what,
+.hist-branch td:not(.hist-version) {
+  opacity: 0.72;
+}
+.hist-current td {
+  background: var(--accent-surface);
+}
+.hist-tag {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 18px;
+  vertical-align: 1px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.hist-tag.current {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.hist-tag.undone {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .hist-reason {
   min-width: 220px;
 }

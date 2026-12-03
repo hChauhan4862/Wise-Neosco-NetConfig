@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Snapshot } from "../../core/store";
+import { historyGraph, type GraphRow } from "../../core/historyGraph";
+import { MOD, isMac } from "../shortcuts";
 import { diffTables, totals, type TableDiff } from "../../core/diff";
 import { SITE_FIELDS, TABLE, cellText, type Row, type Site } from "../../core/schema";
 import { useApp } from "../state";
@@ -31,90 +33,137 @@ function describe(before: Site, after: Site): { lines: string[]; diffs: TableDif
   return { lines, diffs };
 }
 
-/** Reasons are stored as "Before …"; the table shows the action itself. */
-const actionText = (reason: string) => {
-  const t = reason.replace(/^Before\s+/i, "");
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
+const LANE = 14;
+const DOT_Y = 19;
+const laneX = (l: number) => 9 + l * LANE;
+
+/** The branch lines and the dot of one version. */
+function Graph({ row, width, kind }: { row: GraphRow<Snapshot>; width: number; kind: "current" | "undone" | "branch" | "main" }) {
+  const x = laneX(row.lane);
+  return (
+    <div className="hgraph" style={{ width }} aria-hidden>
+      <svg width={width} height={DOT_Y + 10} className="hgraph-top">
+        {row.through.map((l) => (
+          <line key={`t${l}`} x1={laneX(l)} x2={laneX(l)} y1={0} y2={DOT_Y + 10} />
+        ))}
+        {row.from.map((l) =>
+          l === row.lane ? (
+            <line key={`f${l}`} x1={x} x2={x} y1={0} y2={DOT_Y} />
+          ) : (
+            <path key={`f${l}`} d={`M${laneX(l)} 0 C${laneX(l)} ${DOT_Y * 0.7} ${x} ${DOT_Y * 0.4} ${x} ${DOT_Y}`} />
+          ),
+        )}
+        {row.down && <line x1={x} x2={x} y1={DOT_Y} y2={DOT_Y + 10} />}
+        <circle cx={x} cy={DOT_Y} r={kind === "current" ? 6 : 4.5} className={`hdot ${kind}`} />
+      </svg>
+      {/* Lines continue down when the row is taller (details opened). */}
+      {[...row.through, ...(row.down ? [row.lane] : [])].map((l) => (
+        <span key={l} className="hgraph-rest" style={{ left: laneX(l) - 1 }} />
+      ))}
+    </div>
+  );
+}
 
 export function HistoryPage() {
   const app = useApp();
   const site = app.site!;
   const [list, setList] = useState<Snapshot[] | null>(null);
 
-  const load = async () => setList(await app.store.history(site.id));
   useEffect(() => {
-    void load();
-  }, [site.id, site.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+    let live = true;
+    void app.store.history(site.id).then(
+      (l) => live && setList(l),
+      (e) => app.toast((e as Error).message, "error"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [site.id, site.head, site.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Each version holds the data BEFORE its action; the data AFTER it is the next newer
-  // version (or the current data). Their difference is what that action changed.
-  const rows = useMemo(
-    () =>
-      (list ?? []).map((s, i) => {
-        const after = i === 0 ? site : list![i - 1].site;
-        const { lines, diffs } = describe(s.site, after);
-        return { s, lines, t: totals(diffs) };
-      }),
-    [list, site],
-  );
+  const rows = useMemo(() => {
+    const all = list ?? [];
+    const byKey = new Map(all.map((v) => [v.key, v]));
+    const head = site.head ?? all[0]?.key;
+    // Versions on the current line (current and older), and the ones redo brings back.
+    const main = new Set<string>();
+    for (let k: string | null | undefined = head; k && byKey.has(k); k = byKey.get(k)!.parent) main.add(k);
+    const undone = new Set(site.redo ?? []);
+    return historyGraph(all, head).map((row) => {
+      const v = row.node;
+      const parent = v.parent ? byKey.get(v.parent) : undefined;
+      const { lines, diffs } = parent ? describe(parent.site, v.site) : { lines: [], diffs: [] };
+      const kind: "current" | "undone" | "branch" | "main" = v.key === head ? "current" : undone.has(v.key) ? "undone" : main.has(v.key) ? "main" : "branch";
+      return { row, v, parent, lines, t: totals(diffs), kind };
+    });
+  }, [list, site.head, site.redo]);
+  const width = laneX(Math.max(0, ...rows.map((r) => Math.max(r.row.lane, ...r.row.through, ...r.row.from)))) + 10;
 
-  const restore = async (s: Snapshot) => {
-    const t = totals(diffTables(site.tables, s.site.tables));
+  const restore = async (v: Snapshot) => {
+    const t = totals(diffTables(site.tables, v.site.tables));
     const n = t.new + t.changed + t.deleted;
     const what = n === 0 ? "It has the same rows as now." : `Compared with now: ${t.new} row(s) come back, ${t.changed} change, ${t.deleted} go away.`;
-    if (!(await confirmDialog(`Restore ${site.info.name} as it was on ${new Date(s.at).toLocaleString()}? ${what} The current version is kept in History.`, { title: "Restore", okText: "Restore" }))) return;
+    const ok = await confirmDialog(
+      `Go back to ${site.info.name} as it was after “${v.reason}” (${new Date(v.at).toLocaleString()})? ${what}\n\nNothing is deleted: the current version stays in History and you can come back to it.`,
+      { title: "Restore this version", okText: "Restore" },
+    );
+    if (!ok) return;
     try {
-      await app.store.restore(s);
-      await app.reload();
-      app.toast("Restored.");
+      await app.restore(v);
+      app.toast(`Restored: ${v.reason}`);
     } catch (e) {
       app.toast((e as Error).message, "error");
     }
   };
 
-  const count = (s: Snapshot) => Object.values(s.site.tables).reduce((a, t) => a + t.length, 0);
+  const count = (s: Site) => Object.values(s.tables).reduce((a, t) => a + t.length, 0);
+  const label = { current: "Current", undone: "Undone", branch: "Other branch", main: "" } as const;
+  const tip = {
+    current: "The data you have now",
+    undone: `Undone: redo (${MOD} ${isMac ? "Shift Z" : "Y"}) brings it back`,
+    branch: "Left when a change was made after an undo or restore. Restore it to continue from there.",
+    main: "",
+  } as const;
 
   return (
     <section className="page fill">
       <header className="page-head">
         <p className="muted">
-          Before every change the data is saved as a version, so each action can be undone. The last {app.settings.historyLimit} versions of {site.info.name} are kept
-          (Settings). Connecting to or reading a switch never changes the data.
+          Every change is kept as a version. Undo ({MOD} Z) and Redo step along the line; Restore jumps to any version. Nothing is lost: a change made after an undo or a restore
+          starts a new branch, and the other one stays here. The newest {app.settings.historyLimit} versions of {site.info.name} are kept (Settings).
         </p>
       </header>
       <div className="table-wrap">
-        <table className="grid">
+        <table className="grid hist-table">
           <thead>
             <tr>
-              <th>Time</th>
-              <th>Action</th>
+              <th>Version</th>
               <th>What it changed</th>
-              <th>Rows before</th>
+              <th>Rows</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            <tr className="current">
-              <td>{new Date(site.updatedAt).toLocaleString()}</td>
-              <td>
-                <b>Current data</b>
-              </td>
-              <td />
-              <td>{Object.values(site.tables).reduce((a, t) => a + t.length, 0)}</td>
-              <td className="row-actions">
-                <button onClick={() => void app.exportSite(site)}>Export</button>
-              </td>
-            </tr>
-            {rows.map(({ s, lines, t }) => (
-              <tr key={s.key}>
-                <td style={{ whiteSpace: "nowrap" }}>{new Date(s.at).toLocaleString()}</td>
-                <td className="hist-reason">
-                  {actionText(s.reason)}
+            {rows.map(({ row, v, parent, lines, t, kind }) => (
+              <tr key={v.key} className={`hist-${kind}`}>
+                <td className="hist-version">
+                  <Graph row={row} width={width} kind={kind} />
+                  <div className="hist-what">
+                    <span className="hist-reason">
+                      {v.reason}
+                      {label[kind] && (
+                        <span className={`hist-tag ${kind}`} title={tip[kind]}>
+                          {label[kind]}
+                        </span>
+                      )}
+                    </span>
+                    <span className="muted small">{new Date(v.at).toLocaleString()}</span>
+                  </div>
                 </td>
                 <td>
-                  {lines.length === 0 ? (
-                    <span className="muted small">nothing</span>
+                  {!parent ? (
+                    <span className="muted small">{v.reason === "History cleanup" ? "History was cleared; this is the data at that time." : "Oldest kept version."}</span>
+                  ) : lines.length === 0 ? (
+                    <span className="muted small">Diagram layout changed</span>
                   ) : (
                     <>
                       <span className="hist-changes">
@@ -137,21 +186,21 @@ export function HistoryPage() {
                     </>
                   )}
                 </td>
-                <td>{count(s)}</td>
+                <td>{count(v.site)}</td>
                 <td className="row-actions">
-                  <button onClick={() => void app.exportSite(s.site, { asOf: s.at, suffix: "_history" })} title="Excel of the data before this action">
+                  <button onClick={() => void app.exportSite(kind === "current" ? site : { ...site, ...v.site }, kind === "current" ? {} : { asOf: v.at, suffix: "_history" })} title="Excel of this version">
                     Export
                   </button>
-                  <button onClick={() => void restore(s)} title="Go back to the data before this action">
+                  <button disabled={kind === "current"} onClick={() => void restore(v)} title={kind === "current" ? "This is the current data" : "Make this version the current data"}>
                     Restore
                   </button>
                 </td>
               </tr>
             ))}
-            {list && list.length === 0 && (
+            {list === null && (
               <tr>
-                <td colSpan={5} className="empty-row">
-                  No earlier versions yet.
+                <td colSpan={4} className="empty-row">
+                  Loading…
                 </td>
               </tr>
             )}

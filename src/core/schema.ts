@@ -265,6 +265,9 @@ export interface Site {
   updatedAt: number;
   /** Time of the last Excel export; a reminder shows while updatedAt is newer. */
   exportedAt: number | null;
+  /** History: the current version, and the versions redo steps forward to (next first). */
+  head?: string;
+  redo?: string[];
 }
 
 export function emptyTables(): Tables {

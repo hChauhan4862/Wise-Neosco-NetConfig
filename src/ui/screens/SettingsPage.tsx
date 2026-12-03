@@ -3,7 +3,7 @@ import { MAX_HISTORY, Store, defaultHistoryLimit } from "../../core/store";
 import { masterPasswordProblem, WrongPassword } from "../../core/vault";
 import { isNative } from "../../platform/native";
 import { useApp } from "../state";
-import { typeToConfirm } from "../dialog";
+import { passwordConfirm, typeToConfirm } from "../dialog";
 import { APP_NAME } from "../../core/excel";
 import pkg from "../../../package.json";
 import type { Usage } from "../../platform/kv";
@@ -99,7 +99,7 @@ export function SettingsPage() {
       <Section title="History & data" desc="What is stored, and how much history is kept.">
         <Row
           label="Versions kept per site"
-          help={`A version is saved before every change (History page); older ones are removed. Default ${defaultHistoryLimit()} ${isNative() ? "in the desktop app" : "in the browser"}.`}
+          help={`Every change is saved as a version (History page); the oldest are removed. Default ${defaultHistoryLimit()} ${isNative() ? "in the desktop app" : "in the browser"}.`}
         >
           <div className="with-unit">
             <input
@@ -141,6 +141,32 @@ export function SettingsPage() {
 
 
       <Section title="Danger zone" desc="Cannot be undone." danger>
+        {app.site && (
+          <Row
+            label="Clear history"
+            help={`Deletes every saved version of ${app.site.info.name}, so nothing before now can be undone or restored. The current data stays, recorded as one “History cleanup” version.`}
+          >
+            <button
+              className="danger"
+              onClick={async () => {
+                const name = app.site!.info.name;
+                const ok = await passwordConfirm(`Delete the whole history of “${name}”? Its current data stays. Other sites keep their history.`, (pw) => Store.checkPassword(app.store.kv, pw), {
+                  title: "Clear history",
+                  okText: "Clear history",
+                });
+                if (!ok) return;
+                try {
+                  await app.clearHistory();
+                  app.toast(`History of ${name} cleared.`);
+                } catch (e) {
+                  app.toast((e as Error).message, "error");
+                }
+              }}
+            >
+              Clear history…
+            </button>
+          </Row>
+        )}
         <Row label="Erase everything" help={`Deletes all sites, credentials, history and the password ${here}. Export Excel first.`}>
           <button
             className="danger"

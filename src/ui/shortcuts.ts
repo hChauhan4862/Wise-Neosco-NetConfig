@@ -14,6 +14,8 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: [`${ALT} M`], what: "Manage sites" },
       { keys: [`${ALT} E`], what: "Export Excel" },
       { keys: [`${ALT} L`], what: "Log out of the app" },
+      { keys: [`${MOD} Z`], what: "Undo the last change to the site" },
+      { keys: isMac ? ["⌘ Shift Z"] : ["Ctrl Y", "Ctrl Shift Z"], what: "Redo" },
       { keys: ["/"], what: "Search on this page" },
       { keys: [`${MOD} K`], what: "Search on this page" },
       { keys: ["?"], what: "This list" },
