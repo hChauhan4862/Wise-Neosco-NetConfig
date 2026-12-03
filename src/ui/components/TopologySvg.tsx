@@ -481,7 +481,8 @@ export const TopologySvg = memo(function TopologySvg({
             )}
           </g>
         ))}
-        {/* Dimmed links first, highlighted ones on top. A paper-coloured casing keeps crossings readable. */}
+        {/* Dimmed links first, highlighted ones on top. No paper casing: it hid the
+            cables underneath the highlighted one. Width and opacity carry the highlight. */}
         {[...layout.edges]
           .sort((a, b) => Number(lit(a)) - Number(lit(b)))
           .map((e) => {
@@ -490,7 +491,6 @@ export const TopologySvg = memo(function TopologySvg({
             return (
               <g key={e.id} data-edge={e.id}>
                 <path d={e.d} fill="none" stroke="transparent" strokeWidth={13} />
-                {on && <path d={e.d} fill="none" stroke={P.paper} strokeWidth={width + 3} strokeLinejoin="round" />}
                 <path
                   d={e.d}
                   fill="none"

@@ -191,7 +191,7 @@ describe("diagram edits", () => {
 });
 
 describe("diagram export colours", () => {
-  it("draws no highlight casing when nothing is selected, so no cable covers another", async () => {
+  it("never draws a paper casing over another cable, even while highlighted", async () => {
     const { createElement } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { TopologySvg } = await import("../ui/components/TopologySvg");
@@ -199,6 +199,8 @@ describe("diagram export colours", () => {
     const layout = diagramLayout(tables);
     const casings = (svg: string) => (svg.match(/<path[^>]*stroke="#ffffff"/g) ?? []).length;
     expect(casings(renderToStaticMarkup(createElement(TopologySvg, { layout, selected: null, legend: false })))).toBe(0);
-    expect(casings(renderToStaticMarkup(createElement(TopologySvg, { layout, selected: "core-l3", legend: false })))).toBeGreaterThan(0);
+    const highlighted = renderToStaticMarkup(createElement(TopologySvg, { layout, selected: "core-l3", legend: false }));
+    expect(casings(highlighted)).toBe(0);
+    expect(highlighted).toMatch(/stroke-width="3.2"/);
   });
 });
