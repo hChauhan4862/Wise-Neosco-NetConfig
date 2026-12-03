@@ -108,9 +108,10 @@ export function bridgedPath(d: string, gaps: WirePoint[], radius = 3): string {
 }
 
 /**
- * For every pair of different-coloured cables that cross, add a gap to the one drawn
- * on top (`order`, higher = on top). Same-colour cables and cables sharing a device
- * are left alone: a crossing there is not a colour conflict.
+ * For every pair of cables that cross, add a gap to the one drawn on top (`order`,
+ * higher = on top). This includes cables of the same colour and cables leaving the
+ * same device: an overpass is always clearer than one line disappearing into another.
+ * A gap at a shared endpoint is hidden by the device card drawn afterwards.
  */
 export function bridgedPaths(edges: BridgeEdge[], order: ReadonlyMap<string, number>, radius = 3): Map<string, string> {
   const segments = new Map(edges.map((e) => [e.id, wireSegments(e.d)]));
@@ -119,8 +120,6 @@ export function bridgedPaths(edges: BridgeEdge[], order: ReadonlyMap<string, num
     for (let j = i + 1; j < edges.length; j++) {
       const a = edges[i];
       const b = edges[j];
-      if (a.root === b.root) continue;
-      if (a.a === b.a || a.a === b.b || a.b === b.a || a.b === b.b) continue;
       const top = (order.get(a.id) ?? 0) > (order.get(b.id) ?? 0) ? a : b;
       for (const sa of segments.get(a.id) ?? [])
         for (const sb of segments.get(b.id) ?? []) {

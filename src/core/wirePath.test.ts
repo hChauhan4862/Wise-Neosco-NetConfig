@@ -37,10 +37,13 @@ describe("cable crossings", () => {
     expect(result.get("green")).toBe("M50 0 V100");
   });
 
-  it("does not bridge same-colour or non-crossing cables", () => {
+  it("bridges same-colour crossings too", () => {
     const a = edge("a", "M0 50 H100", "oa");
     const b = edge("b", "M50 0 V100", "oa");
-    expect(bridgedPaths([a, b], new Map([["a", 0], ["b", 1]]), 3).get("b")).toBe("M50 0 V100");
+    expect(bridgedPaths([a, b], new Map([["a", 0], ["b", 1]]), 3).get("b")).toBe("M50 0 V47 M50 53 V100");
+  });
+
+  it("does not bridge cables that never cross", () => {
     const c = edge("c", "M50 0 V100", "fa");
     const d = edge("d", "M0 20 H100", "oa");
     expect(bridgedPaths([c, d], new Map([["c", 0], ["d", 1]]), 3).get("c")).toBe("M50 0 V100");
