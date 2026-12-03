@@ -155,7 +155,7 @@ export function TopologyPage() {
     [t],
   );
   const [port, setPort] = useState("");
-  const moving = useRef<{ id: string; x: number; y: number; dx: number; dy: number; element: SVGGElement } | null>(null);
+  const moving = useRef<{ id: string; x: number; y: number; dx: number; dy: number; elements: SVGGElement[] } | null>(null);
   /** A change of layout in the draft (a move, or the automatic layout). */
   const draftMove = (next: NonNullable<typeof site.diagramPositions>, ids: string[]) =>
     setDraft((d) => ({
@@ -423,12 +423,17 @@ export function TopologyPage() {
       return;
     }
     if (arrange && element && pointers.current.size === 1) {
-      moving.current = { id: element.dataset.node!, x: e.clientX, y: e.clientY, dx: 0, dy: 0, element };
+      // End devices hanging under a switch move with it: dragging one of them drags the switch.
+      const id = layout.nodes.find((n) => n.id === element.dataset.node)?.anchor ?? element.dataset.node!;
+      const svg = element.ownerSVGElement;
+      const ids = [id, ...layout.nodes.filter((n) => n.anchor === id).map((n) => n.id)];
+      const elements = ids.map((k) => svg?.querySelector<SVGGElement>(`[data-node="${CSS.escape(k)}"]`)).filter((x): x is SVGGElement => !!x);
+      moving.current = { id, x: e.clientX, y: e.clientY, dx: 0, dy: 0, elements };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     }
     if (pointers.current.size === 2) {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      moving.current?.element.style.removeProperty("translate");
+      for (const el of moving.current?.elements ?? []) el.style.removeProperty("translate");
       moving.current = null;
       pinch.current = pinchState();
       drag.current = null;
@@ -458,7 +463,7 @@ export function TopologyPage() {
     if (move) {
       move.dx = (e.clientX - move.x) / viewRef.current.k;
       move.dy = (e.clientY - move.y) / viewRef.current.k;
-      move.element.style.translate = move.dx + "px " + move.dy + "px";
+      for (const el of move.elements) el.style.translate = move.dx + "px " + move.dy + "px";
       return;
     }
     const d = drag.current;
@@ -494,7 +499,7 @@ export function TopologyPage() {
     const move = moving.current;
     if (move) {
       moving.current = null;
-      move.element.style.removeProperty("translate");
+      for (const el of move.elements) el.style.removeProperty("translate");
       const n = layout.nodes.find((n) => n.id === move.id)!;
       const c = layout.cards[n.card];
       if (Math.hypot(move.dx, move.dy) * viewRef.current.k > 4) {
@@ -888,7 +893,7 @@ export function TopologyPage() {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={(e) => {
-              moving.current?.element.style.removeProperty("translate");
+              for (const el of moving.current?.elements ?? []) el.style.removeProperty("translate");
               moving.current = null;
               endPointer(e);
               drag.current = null;

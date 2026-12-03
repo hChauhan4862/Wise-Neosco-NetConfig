@@ -2781,23 +2781,31 @@ button.is-on {
   font-size: var(--text-sm, 13px);
 }
 .insp-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
   gap: 4px;
 }
 .insp-action {
-  display: inline-flex;
-  flex-direction: column;
+  display: flex;
   align-items: center;
-  gap: 2px;
-  min-width: 44px;
-  padding: 5px 6px 3px;
-  line-height: 1;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 6px 4px 9px;
+  text-align: left;
+  font-size: var(--text-sm, 13px);
+}
+.insp-action span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .insp-action kbd {
-  font-size: 9.5px;
-  padding: 0 3px;
+  font-size: 10px;
   min-width: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  background: var(--bg, transparent);
 }
 .insp-action[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -2824,8 +2832,9 @@ button.is-on {
   border-radius: 0;
   background: none;
   text-align: left;
-  padding: 3px 8px;
-  min-height: 0;
+  padding: 4px 8px;
+  min-height: 24px;
+  flex-shrink: 0;
   font-size: var(--text-xs);
 }
 .insp-port:last-child {
@@ -2858,8 +2867,9 @@ button.is-on {
   padding: 0 6px;
   font-size: 10.5px;
   font-weight: 700;
-  line-height: 15px;
+  line-height: 14px;
   text-align: center;
+  justify-self: start;
 }
 .vlan-chip.trunk {
   color: var(--text);

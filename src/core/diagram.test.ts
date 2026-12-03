@@ -107,6 +107,52 @@ describe("diagram views", () => {
     expect(Number(/^M[\d.]+ ([\d.]+)/.exec(cam2.d)![1])).toBe(acc2.y + g2.y + PORT_H);
   });
 
+  it("hangs end devices under their switch in the same area, cables in port order without crossing", () => {
+    const { tables } = sampleSite();
+    // Six cameras on ACCESS-2, in its own area: three on the top row of ports, three on the bottom row.
+    tables.endpoints = tables.endpoints.filter((e) => e.switch !== "ACCESS-2");
+    for (let i = 1; i <= 6; i++)
+      tables.endpoints.push({ name: `CAM-${i}`, type: "Camera", location: "Production", vlan: 50, switch: "ACCESS-2", port: `gi1/0/${i + 4}` });
+    for (const device of ["panel", "full", "detailed", "compact"] as const) {
+      const l = diagramLayout(tables, {}, "", { device });
+      const sw = l.nodes.find((n) => n.id === "access-2")!;
+      const cams = l.nodes.filter((n) => n.anchor === "access-2");
+      expect(cams).toHaveLength(6);
+      for (const c of cams) expect(c.y).toBeGreaterThan(sw.y + sw.h!);
+      const wires = l.edges.filter((e) => e.a === "access-2" && e.b.startsWith("endpoint:"));
+      expect(wires).toHaveLength(6);
+      // No two of these cables cross (axis-parallel segments; touching ends do not count).
+      const segs = wires.map((w) => {
+        const pts: [number, number][] = [];
+        let x = 0,
+          y = 0;
+        for (const [, cmd, v] of w.d.matchAll(/([MHV])\s*([\d.-]+)(?:\s+([\d.-]+))?/g)) {
+          if (cmd === "M") [x, y] = [Number(v), Number(/M[\d.-]+ ([\d.-]+)/.exec(w.d)![1])];
+          else if (cmd === "H") x = Number(v);
+          else y = Number(v);
+          pts.push([x, y]);
+        }
+        return pts.slice(1).map((p, i) => [pts[i], p] as const);
+      });
+      const cross = (a: readonly [[number, number], [number, number]], b: readonly [[number, number], [number, number]]) => {
+        const [h, v] = a[0][1] === a[1][1] ? [a, b] : [b, a];
+        if (h[0][1] !== h[1][1] || v[0][0] !== v[1][0]) return false;
+        const [x1, x2] = [Math.min(h[0][0], h[1][0]), Math.max(h[0][0], h[1][0])];
+        const [y1, y2] = [Math.min(v[0][1], v[1][1]), Math.max(v[0][1], v[1][1])];
+        return v[0][0] > x1 && v[0][0] < x2 && h[0][1] > y1 && h[0][1] < y2;
+      };
+      if (device === "panel" || device === "full")
+        for (let i = 0; i < segs.length; i++)
+          for (let j = i + 1; j < segs.length; j++)
+            for (const a of segs[i]) for (const b of segs[j]) expect(cross(a, b), `${device}: ${wires[i].b} × ${wires[j].b}`).toBe(false);
+      // Front panels: port names run vertically along the cable.
+      if (device === "panel") expect(wires.every((w) => w.la.vertical)).toBe(true);
+    }
+    // The camera elsewhere (another area) is not hung under its switch.
+    const other = sampleSite().tables;
+    expect(diagramLayout(other).nodes.find((n) => n.id === endpointId("CAM-001"))!.anchor).toBeUndefined();
+  });
+
   it("puts more room between devices and cables with wide spacing, and can hide endpoints", () => {
     const { tables } = sampleSite();
     const normal = diagramLayout(tables);

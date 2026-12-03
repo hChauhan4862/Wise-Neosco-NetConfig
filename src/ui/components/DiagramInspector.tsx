@@ -10,11 +10,12 @@ import { Icon, type IconName } from "./Icon";
 import { DeviceIcon, glyphKind, vlanColor } from "../deviceIcons";
 import { dialogOpen, typing } from "../shortcuts";
 
-/** One action: an icon with its key under it; the full name shows on hover. */
-function Action({ icon, label, keys, onClick, pressed, danger }: { icon: IconName; label: string; keys: string; onClick: () => void; pressed?: boolean; danger?: boolean }) {
+/** One action, like a menu row: icon, short name, its key on the right; the full description shows on hover. */
+function Action({ icon, name, label, keys, onClick, pressed, danger }: { icon: IconName; name: string; label: string; keys: string; onClick: () => void; pressed?: boolean; danger?: boolean }) {
   return (
-    <button className={`insp-action${danger ? " danger" : ""}`} aria-pressed={pressed} aria-label={label} title={`${label} (${keys})`} onClick={onClick}>
-      <Icon name={icon} size={16} />
+    <button className={`insp-action${danger ? " danger" : ""}`} aria-pressed={pressed} aria-keyshortcuts={keys} title={`${label} (${keys})`} onClick={onClick}>
+      <Icon name={icon} size={15} />
+      <span>{name}</span>
       <kbd>{keys}</kbd>
     </button>
   );
@@ -179,11 +180,11 @@ export function DiagramInspector({
         )}
       </p>
       <div className="insp-actions" role="toolbar" aria-label="Actions">
-        <Action icon="focus" label="Zoom to it" keys="F" onClick={onFocus} />
-        <Action icon="lineage" label={line ? "Show everything again" : "Only its parents and children (uplinks to the core and everything below it)"} keys="L" onClick={onLine} pressed={line} />
-        {!endpoint && <Action icon="terminal" label="Connect to its console" keys="C" onClick={onConnect} />}
-        {editing && <Action icon="pencil" label="Edit the device" keys="Enter" onClick={() => setEdit(true)} />}
-        {editing && <Action icon="trash" label="Delete the device" keys="Del" onClick={onDelete} danger />}
+        <Action icon="focus" name="Zoom to" label="Zoom to this device" keys="F" onClick={onFocus} />
+        <Action icon="lineage" name="Lineage" label={line ? "Show everything again" : "Only its parents and children (uplinks to the core and everything below it)"} keys="L" onClick={onLine} pressed={line} />
+        {!endpoint && <Action icon="terminal" name="Console" label="Connect to its console" keys="C" onClick={onConnect} />}
+        {editing && <Action icon="pencil" name="Edit" label="Edit the device" keys="Enter" onClick={() => setEdit(true)} />}
+        {editing && <Action icon="trash" name="Delete" label="Delete the device" keys="Del" onClick={onDelete} danger />}
       </div>
       {!endpoint && (
         <>

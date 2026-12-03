@@ -37,6 +37,10 @@ export interface LNode {
   ports?: import("./diagram").PanelPort[];
   /** The whole front panel (chassis, LEDs, console). */
   panel?: import("./diagram").Panel;
+  /** Room taken round the box by its cables and the end devices hanging under it. */
+  reach?: { top: number; bottom: number; left: number; right: number };
+  /** An end device hanging under this switch: it moves with the switch. */
+  anchor?: string;
   /** Core switch this switch hangs off (for the link colour), or null. */
   root: string | null;
   core: boolean;
@@ -63,8 +67,17 @@ export interface LEdge {
   root: string | null;
   fiber: boolean;
   /** Label anchor points near each end. */
-  la: { x: number; y: number; text: string; vertical?: boolean };
-  lb: { x: number; y: number; text: string; vertical?: boolean };
+  la: EdgeLabel;
+  lb: EdgeLabel;
+}
+
+/** A port name on a cable. Vertical ones run up along the cable from (x, y) ("start") or end at it ("end"). */
+export interface EdgeLabel {
+  x: number;
+  y: number;
+  text: string;
+  vertical?: boolean;
+  anchor?: "start" | "end";
 }
 
 export interface Layout {

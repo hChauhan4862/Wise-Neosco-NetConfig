@@ -271,7 +271,7 @@ function FrontPanel({
     <>
       {full && (
         <g>
-          <rect width={DETAILS_W - 6} height={h} rx={6} fill={P.node} stroke={selected ? P.selected : P.nodeLine} strokeWidth={selected ? 2.5 : 1} />
+          <rect width={DETAILS_W + 8} height={h} rx={5} fill={P.node} stroke={P.nodeLine} />
           <rect width={3.5} height={h} rx={1.5} fill={ROLE_COLOR[String(n.sw.role ?? "Other")] ?? ROLE_COLOR.Other} />
           <Glyph kind={glyphKind(n.sw, n.kind)} x={9} y={5} size={14} color={P.selected} />
           <text x={27} y={16} fontSize={11.5} fontWeight={700} fill={P.text}>
@@ -294,7 +294,7 @@ function FrontPanel({
         </g>
       )}
       {/* chassis and rack ears */}
-      <rect x={cx} width={cw} height={h} rx={3} fill={f.body} stroke={selected && !full ? P.selected : "#11161b"} strokeWidth={selected && !full ? 2.5 : 1} />
+      <rect x={cx} width={cw} height={h} rx={3} fill={f.body} stroke="#11161b" />
       <rect x={cx + 0.5} y={0.5} width={cw - 1} height={2} fill="#ffffff" opacity={0.07} />
       {[cx, cx + cw - EAR_W].map((x) => (
         <g key={x}>
@@ -387,6 +387,7 @@ function FrontPanel({
           </g>
         );
       })}
+      {selected && <rect x={-1.5} y={-1.5} width={w + 3} height={h + 3} rx={5} fill="none" stroke={P.selected} strokeWidth={2.5} />}
       {panel.service.map((s) => (
         <g key={s.kind}>
           <title>{s.kind === "mgmt" ? "Management port" : "Console port"}</title>
@@ -570,39 +571,32 @@ export const TopologySvg = memo(function TopologySvg({
         })}
         {layout.edges
           .filter((e) => showLabels || (focus && touches(e)))
-          .flatMap((e) => [
-            <text
-              key={`${e.id}a`}
-              x={e.la.x}
-              y={e.la.y}
-              fontSize={10}
-              fontFamily={MONO}
-              fill={P.text}
-              stroke={P.halo}
-              strokeWidth={3}
-              pointerEvents="none"
-              paintOrder="stroke"
-              opacity={lit(e) ? 1 : 0.25}
-            >
-              {e.la.text}
-            </text>,
-            <text
-              key={`${e.id}b`}
-              x={e.lb.x}
-              y={e.lb.y}
-              fontSize={10}
-              fontFamily={MONO}
-              fill={P.text}
-              stroke={P.halo}
-              strokeWidth={3}
-              paintOrder="stroke"
-              textAnchor="end"
-              pointerEvents="none"
-              opacity={lit(e) ? 1 : 0.25}
-            >
-              {e.lb.text}
-            </text>,
-          ])}
+          .flatMap((e) =>
+            ([
+              [e.la, "a", "start"],
+              [e.lb, "b", "end"],
+            ] as const)
+              .filter(([l]) => l.text)
+              .map(([l, k, anchor]) => (
+                <text
+                  key={e.id + k}
+                  x={l.x}
+                  y={l.y}
+                  transform={l.vertical ? `rotate(-90 ${l.x} ${l.y})` : undefined}
+                  fontSize={l.vertical ? 9 : 10}
+                  fontFamily={MONO}
+                  fill={P.text}
+                  stroke={P.halo}
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  textAnchor={l.anchor ?? anchor}
+                  pointerEvents="none"
+                  opacity={lit(e) ? 1 : 0.25}
+                >
+                  {l.text}
+                </text>
+              )),
+          )}
       </g>
       {legend && (
         <g transform={`translate(${PAD},${H - LH + 4})`} fontSize={11} fill={P.sub2}>

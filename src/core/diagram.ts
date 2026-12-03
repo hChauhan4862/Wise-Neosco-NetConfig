@@ -1,7 +1,7 @@
 import { shortIf } from "./config/model";
 import { catalogModel, parseLayout } from "./catalog";
 import { blankRow, TABLE, normKey, type DiagramPositions, type Row, type Tables } from "./schema";
-import { NODE_H, NODE_W, layoutTopology, type Layout, type LNode } from "./topoLayout";
+import { NODE_H, NODE_W, layoutTopology, type Layout, type LEdge, type LNode } from "./topoLayout";
 import { portOrder, type GraphLink } from "./tree";
 import { parseVlanList } from "./net";
 import { faceOf, type Face } from "./hardware";
@@ -172,20 +172,45 @@ const SIZE: Record<DeviceStyle, { sw: [number, number]; ep: [number, number] }> 
   panel: { sw: [176, 46], ep: [140, 24] },
   full: { sw: [176, 46], ep: [176, 46] },
 };
-const GAPS: Record<WireSpacing, { col: number; row: number; card: number; band: number; inset: number; lane: number; lanes: number }> = {
-  tight: { col: 34, row: 22, card: 40, band: 40, inset: 30, lane: 3, lanes: 7 },
-  normal: { col: 60, row: 34, card: 70, band: 66, inset: 34, lane: 4, lanes: 8 },
-  wide: { col: 120, row: 76, card: 130, band: 130, inset: 48, lane: 8, lanes: 10 },
+/** col / row: between devices; card / band: between areas; lane: between parallel cables; ep: between stacked end devices. */
+const GAPS: Record<WireSpacing, { col: number; row: number; card: number; band: number; inset: number; lane: number; lanes: number; ep: number }> = {
+  tight: { col: 34, row: 22, card: 40, band: 40, inset: 30, lane: 4, lanes: 7, ep: 6 },
+  normal: { col: 60, row: 40, card: 70, band: 66, inset: 34, lane: 6, lanes: 8, ep: 10 },
+  wide: { col: 120, row: 76, card: 130, band: 130, inset: 48, lane: 9, lanes: 10, ep: 18 },
 };
+/** Port names run along the cable, rotated: this many pixels per character (9 px monospace). */
+export const LABEL_CHAR = 5.6;
+/** Indent of end devices hanging under a device card (room for the port name on the branch). */
+const TREE_INDENT = 66;
+
+/** Room a device takes around its box for its cables and the end devices hanging under it. */
+interface Reach {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * Where a cable between two switches meets a front-panel port: `px` the port centre,
+ * `mouth` the port edge, `stub` the level it turns at, `gx` the lane beside the device it
+ * then runs along (all relative to the device's corner).
+ */
+interface PanelEnd {
+  px: number;
+  mouth: number;
+  stub: number;
+  gx: number;
+  bottom: boolean;
+}
 
 export function diagramLayout(t: Tables, positions: DiagramPositions = {}, location = "", opts: DiagramOptions = {}): Layout {
   const style = opts.device ?? "detailed";
   const gap = { ...GAPS[opts.spacing ?? "normal"] };
   const panels = hasPanel(style);
-  // Front-panel wires leave above and below each panel: keep room for them between rows.
-  if (panels) gap.row = Math.max(gap.row, 22 + gap.lanes * gap.lane);
+  const L = gap.lane;
   // Room between the area title and the first row: cables run above the devices, never across the title.
-  gap.inset = Math.max(gap.inset, (panels ? 40 + 2 * gap.lanes * gap.lane : 34 + gap.lanes * gap.lane));
+  gap.inset = Math.max(gap.inset, 34 + gap.lanes * L);
   const nodes: LNode[] = [],
     cards: Layout["cards"] = [],
     edges: Layout["edges"] = [];
@@ -219,28 +244,171 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       groups.get(key)!.rows.push({ row, endpoint });
     }
   }
+
+  // Front panels, and the ports on them that carry a cable to another switch.
+  const panelBy = new Map<string, Panel | null>();
+  const panelFor = (name: unknown) => {
+    const k = normKey(name);
+    if (!panelBy.has(k)) panelBy.set(k, panels ? panelOf(t, name, style === "full") : null);
+    return panelBy.get(k) ?? null;
+  };
+  // End devices on a switch in the same area hang under it (front panel: only when the port is on the panel).
+  const anchorOf = new Map<string, string>();
+  const under = new Map<string, Row[]>();
+  const onPanel = (sw: unknown, port: unknown) => (port ? panelFor(sw)?.ports.find((x) => samePort(x.name, port)) : undefined);
+  for (const { rows } of groups.values()) {
+    const here = new Set(rows.filter((r) => !r.endpoint).map((r) => normKey(r.row.name)));
+    for (const { row, endpoint } of rows) {
+      const sw = normKey(row.switch);
+      if (!endpoint || !row.port || !here.has(sw) || (panels && !onPanel(row.switch, row.port))) continue;
+      under.set(sw, [...(under.get(sw) ?? []), row]);
+      anchorOf.set(endpointId(row.name), sw);
+    }
+  }
+  // Ports whose cable leaves the block: to another switch, or to an end device elsewhere.
+  const uplinks = new Map<string, PanelPort[]>();
+  const leaving: [unknown, unknown][] = backbone.edges.flatMap(({ link }) => [
+    [link.a, link.aPort],
+    [link.b, link.bPort],
+  ]);
+  for (const { rows } of groups.values())
+    for (const { row, endpoint } of rows) if (endpoint && row.switch && !anchorOf.has(endpointId(row.name))) leaving.push([row.switch, row.port]);
+  for (const [sw, port] of leaving) {
+    const p = onPanel(sw, port);
+    if (p) uplinks.set(normKey(sw), [...(uplinks.get(normKey(sw)) ?? []), p]);
+  }
+  const ends = new Map<string, PanelEnd>();
+  const endKey = (id: string, port: unknown) => id + "|" + portKey(port);
+  /** Wires of the end devices hanging under a switch, drawn once everything is placed. */
+  const hangs: { sw: string; ep: string; port: string; d: (sw: LNode, ep: LNode) => string; label: (sw: LNode, ep: LNode) => LEdge["la"] }[] = [];
+  const labelRoom = (names: string[]) => Math.max(26, ...names.map((s) => s.length * LABEL_CHAR + 8));
+
+  /**
+   * A switch and the end devices on it in the same area, as one block.
+   *
+   * Front panel: the devices on the top row of ports stack under the left end, those on the
+   * bottom row under the right end, both in port order. Each cable leaves its port straight
+   * up or down (its port name written along it), turns at its own level and runs down a lane
+   * beside the block. The levels and lanes are ordered so that no two of these cables cross.
+   *
+   * Device card: the end devices hang under it like a tree, in one or two columns.
+   */
+  function block(row: Row, eps: Row[], id: string) {
+    const panel = panelFor(row.name);
+    const [ew, eh] = SIZE[style].ep;
+    const step = eh + gap.ep;
+    const kids: { row: Row; x: number; y: number }[] = [];
+    if (panel) {
+      const at = (e: Row) => panel.ports.find((p) => samePort(p.name, e.port))!;
+      const byX = (a: PanelPort, b: PanelPort) => a.x - b.x;
+      const top = eps.filter((e) => !at(e).bottom).sort((a, b) => byX(at(a), at(b)));
+      const bot = eps.filter((e) => at(e).bottom).sort((a, b) => byX(at(a), at(b)));
+      const up = uplinks.get(id) ?? [];
+      const itop = up.filter((p) => !p.bottom).sort(byX);
+      const ibot = up.filter((p) => p.bottom).sort(byX);
+      const [kt, kb, it, ib] = [top.length, bot.length, itop.length, ibot.length];
+      const lbl = labelRoom([...eps.map((e) => String(e.port)), ...up.map((p) => p.name)]);
+      const cw = Math.max(panel.w, (kt ? ew : 0) + (kb ? ew : 0) + (kt && kb ? 24 : 0));
+      const lanes0 = cw + 10 + kb * L + 6;
+      const levelUp = (i: number) => -(lbl + 6 + i * L);
+      const levelDown = (i: number) => panel.h + lbl + 6 + i * L;
+      // Cables to other switches: top row turns above the end-device cables and takes the inner
+      // lanes on the right, bottom row turns first and takes the outer lanes.
+      itop.forEach((p, i) => {
+        const k = it - 1 - i;
+        ends.set(endKey(id, p.name), { px: p.x + PORT_W / 2, mouth: p.y, stub: levelUp(kt + k), gx: lanes0 + k * L, bottom: false });
+      });
+      ibot.forEach((p, i) => {
+        const k = ib - 1 - i;
+        ends.set(endKey(id, p.name), { px: p.x + PORT_W / 2, mouth: p.y + PORT_H, stub: levelDown(k), gx: lanes0 + (it + k) * L, bottom: true });
+      });
+      const epTop = levelDown(ib + kb) + 12;
+      top.forEach((e, r) => {
+        kids.push({ row: e, x: 0, y: epTop + r * step });
+        const p = at(e);
+        hangs.push({
+          sw: id,
+          ep: endpointId(e.name),
+          port: String(e.port),
+          d: (s, n) => `M${s.x + p.x + PORT_W / 2} ${s.y + p.y} V${s.y + levelUp(r)} H${s.x - 10 - r * L} V${n.y + eh / 2} H${n.x}`,
+          label: (s) => ({ x: s.x + p.x + PORT_W / 2 - 2.5, y: s.y - 3, text: String(e.port), vertical: true }),
+        });
+      });
+      bot.forEach((e, r) => {
+        kids.push({ row: e, x: cw - ew, y: epTop + r * step });
+        const p = at(e);
+        hangs.push({
+          sw: id,
+          ep: endpointId(e.name),
+          port: String(e.port),
+          d: (s, n) => `M${s.x + p.x + PORT_W / 2} ${s.y + p.y + PORT_H} V${s.y + levelDown(ib + kb - 1 - r)} H${s.x + cw + 10 + r * L} V${n.y + eh / 2} H${n.x + ew}`,
+          label: (s) => ({ x: s.x + p.x + PORT_W / 2 - 2.5, y: s.y + panel.h + 3, text: String(e.port), vertical: true, anchor: "end" }),
+        });
+      });
+      const rows = Math.max(kt, kb);
+      const reach: Reach = {
+        top: lbl + 6 + Math.max(0, kt + it - 1) * L + 6,
+        left: kt ? 10 + kt * L : 0,
+        right: lanes0 + (it + ib) * L - panel.w,
+        bottom: rows ? epTop + rows * step - gap.ep - panel.h : lbl + 6 + ib * L,
+      };
+      return { panel, w: panel.w, h: panel.h, kids, reach };
+    }
+    const [w, h] = SIZE[style].sw;
+    const cols = eps.length > 8 ? 2 : 1;
+    const per = Math.ceil(eps.length / cols);
+    const colX = (c: number) => c * (TREE_INDENT + ew + 14) + TREE_INDENT;
+    eps.sort((a, b) => portOrder(String(a.port), String(b.port)));
+    eps.forEach((e, i) => {
+      const c = Math.floor(i / per),
+        r = i % per;
+      const y = h + 14 + r * step;
+      kids.push({ row: e, x: colX(c), y });
+      const spine = colX(c) - TREE_INDENT + 10;
+      hangs.push({
+        sw: id,
+        ep: endpointId(e.name),
+        port: String(e.port),
+        d: (s, n) => (c ? `M${s.x + w - 12} ${s.y + h} V${s.y + h + 7} H${s.x + spine}` : `M${s.x + spine} ${s.y + h}`) + ` V${n.y + eh / 2} H${n.x}`,
+        label: (s, n) => ({ x: s.x + spine + 5, y: n.y + eh / 2 - 3, text: String(e.port) }),
+      });
+    });
+    const reach: Reach = {
+      top: 0,
+      left: 0,
+      right: Math.max(0, (eps.length ? colX(cols - 1) + ew : 0) - w),
+      bottom: eps.length ? 14 + per * step - gap.ep : 0,
+    };
+    return { panel: null, w, h, kids, reach };
+  }
+
   const cols = Math.max(1, Math.ceil(Math.sqrt(groups.size)));
   for (const { name, rows } of groups.values()) {
     const card = { name, x: 0, y: 0, w: 260, h: 110, core: false };
-    // A grid inside the card: each column as wide as its widest device, each row as tall as its tallest.
-    const across = Math.max(1, Math.ceil(Math.sqrt(rows.length / 2)));
-    const sized = rows.map(({ row, endpoint }) => {
-      const panel = !endpoint && panels ? panelOf(t, row.name, style === "full") : null;
-      const [w, h] = panel ? [panel.w, panel.h] : endpoint ? SIZE[style].ep : SIZE[style].sw;
-      return { row, endpoint, panel, w, h };
-    });
+    const items = rows
+      .filter(({ row, endpoint }) => !endpoint || !anchorOf.has(endpointId(row.name)))
+      .map(({ row, endpoint }) => {
+        const id = endpoint ? endpointId(row.name) : normKey(row.name);
+        if (endpoint) {
+          const [w, h] = SIZE[style].ep;
+          return { row, endpoint, id, w, h, panel: null, kids: [], reach: { top: 0, left: 0, right: 0, bottom: 0 } };
+        }
+        return { row, endpoint, id, ...block(row, under.get(id) ?? [], id) };
+      });
+    // A grid inside the card: each column as wide as its widest block, each row as tall as its tallest.
+    // Switches with devices under them stand side by side.
+    const hanging = items.filter((i) => i.kids.length).length;
+    const across = Math.max(1, Math.min(items.length, Math.max(Math.ceil(Math.sqrt(items.length / 2)), Math.min(hanging, 4))));
     const colW: number[] = [];
     const rowH: number[] = [];
-    sized.forEach((d, i) => {
-      colW[i % across] = Math.max(colW[i % across] ?? 0, d.w);
-      rowH[Math.floor(i / across)] = Math.max(rowH[Math.floor(i / across)] ?? 0, d.h);
+    items.forEach((d, i) => {
+      const bw = d.reach.left + d.w + d.reach.right,
+        bh = d.reach.top + d.h + d.reach.bottom;
+      colW[i % across] = Math.max(colW[i % across] ?? 0, bw);
+      rowH[Math.floor(i / across)] = Math.max(rowH[Math.floor(i / across)] ?? 0, bh);
     });
     const at = (list: number[], n: number, g: number) => list.slice(0, n).reduce((a, v) => a + v + g, gap.inset);
-    for (const [i, { row, endpoint, panel, w, h }] of sized.entries()) {
-      const id = endpoint ? endpointId(row.name) : normKey(row.name);
-      const pos = positions[id];
-      const dx = Math.max(gap.inset, pos?.x ?? at(colW, i % across, gap.col));
-      const dy = Math.max(gap.inset, pos?.y ?? at(rowH, Math.floor(i / across), gap.row));
+    const place = (row: Row, endpoint: boolean, id: string, x: number, y: number, w: number, h: number, panel: Panel | null) => {
       const parent = switches.get(endpoint ? normKey(row.switch) : id);
       const core = !endpoint && Boolean(parent?.core);
       const modelKind = models.get(normKey(row.model))?.kind;
@@ -250,8 +418,8 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
         id,
         kind,
         sw: row,
-        x: dx,
-        y: dy,
+        x,
+        y,
         w,
         h,
         ports: panel?.ports,
@@ -260,10 +428,23 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
         core,
         root: parent?.core ? parent.id : (parent?.root ?? null),
         summary: hidden ? [{ type: "endpoint", count: hidden }] : [],
+        anchor: endpoint ? anchorOf.get(id) : undefined,
       });
       card.core ||= core;
-      card.w = Math.max(card.w, dx + w + gap.inset);
-      card.h = Math.max(card.h, dy + h + gap.inset - 8);
+    };
+    for (const [i, d] of items.entries()) {
+      const pos = positions[d.id];
+      // A saved position is where the device itself goes; its block reaches round it.
+      const bx = Math.max(gap.inset, pos ? pos.x - d.reach.left : at(colW, i % across, gap.col));
+      const by = Math.max(gap.inset, pos ? pos.y - d.reach.top : at(rowH, Math.floor(i / across), gap.row));
+      const x = bx + d.reach.left,
+        y = by + d.reach.top;
+      place(d.row, d.endpoint, d.id, x, y, d.w, d.h, d.panel);
+      if (d.kids.length) nodes[nodes.length - 1].reach = d.reach;
+      const [ew, eh] = SIZE[style].ep;
+      for (const k of d.kids) place(k.row, true, endpointId(k.row.name), x + k.x, y + k.y, ew, eh, null);
+      card.w = Math.max(card.w, x + d.w + d.reach.right + gap.inset);
+      card.h = Math.max(card.h, y + d.h + d.reach.bottom + gap.inset - 8);
     }
     cards.push(card);
   }
@@ -311,39 +492,44 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
   }
   height = Math.max(0, height - gap.band);
   const index = new Map(nodes.map((n) => [n.id, n]));
-  /** Where a wire meets a device: a port on the front panel, else the left / right side. */
-  const portAt = (n: LNode, port: string | null) => (n.ports && port ? n.ports.find((p) => samePort(p.name, port)) : undefined);
+  const reachTop = (n: LNode) => n.y - (n.reach?.top ?? 0);
+  const isFiber = (notes: string, a?: PanelPort, b?: PanelPort) => /fiber|fibre|sfp|optic/i.test(notes) || Boolean(a?.sfp && (!b || b.sfp));
+
+  const slots = new Map<string, number>();
   function wire(link: GraphLink, a: string, b: string) {
     const from = index.get(a),
       to = index.get(b);
     if (!from || !to) return;
     const lane = edges.length % gap.lanes;
-    const L = gap.lane;
     const fw = from.w ?? NODE_W;
-    const side = style === "compact" ? 0 : lane;
     const fh = from.h ?? NODE_H,
       th = to.h ?? NODE_H;
+    // Each cable on the side of a card gets its own slot, 12 px apart: their port names never overlap.
+    const slot = (key: string, h: number) => {
+      const k = slots.get(key) ?? 0;
+      slots.set(key, k + 1);
+      const n = Math.max(1, Math.floor((h - 6) / 12));
+      return n === 1 ? h / 2 : 9 + (k % n) * 12;
+    };
     const ax = from.x + fw,
-      ay = from.y + Math.max(5, Math.min(fh / 2 + (side - gap.lanes / 2) * Math.max(5, L + 2), fh - 5)),
+      ay = from.y + slot(a + ">", fh),
       bx = to.x,
-      by = to.y + Math.max(5, Math.min(th / 2 + (side - gap.lanes / 2) * Math.max(5, L + 2), th - 5));
-    const gx = ax + 8 + lane * L,
-      hx = bx - 8 - lane * L;
-    const bus = (from.card === to.card ? Math.min(from.y, to.y) : Math.min(cards[from.card].y, cards[to.card].y)) - 8 - lane * L;
+      by = to.y + slot(b + "<", th);
+    const A = ends.get(endKey(a, link.aPort));
+    const B = link.bPort ? ends.get(endKey(b, link.bPort)) : undefined;
+    const gx = A ? from.x + A.gx : ax + 8 + lane * L,
+      hx = B ? to.x + B.gx : bx - 8 - lane * L;
+    const bus = (from.card === to.card ? Math.min(reachTop(from), reachTop(to)) : Math.min(cards[from.card].y, cards[to.card].y)) - 8 - lane * L;
     const between = from.card === to.card || cards[from.card].y === cards[to.card].y;
     const byway = between ? bus : cards[to.card].y - 8 - lane * L;
     const gutter = gutters[from.card] + 6 + lane * L;
     if (!between) width = Math.max(width, gutter);
-    // A front-panel port: up (top row) or down (bottom row) out of the panel, then into the gap beside it.
-    const pa = portAt(from, link.aPort);
-    const pb = portAt(to, link.bPort);
-    const stubA = pa && (pa.bottom ? from.y + fh + 6 + lane * L : from.y - 6 - lane * L);
-    const stubB = pb && (pb.bottom ? to.y + th + 6 + lane * L : to.y - 6 - lane * L);
-    const pax = pa ? from.x + pa.x + PORT_W / 2 : 0;
-    const pbx = pb ? to.x + pb.x + PORT_W / 2 : 0;
-    const start = pa ? `M${pax} ${from.y + pa.y + (pa.bottom ? PORT_H : 0)} V${stubA} H${gx}` : `M${ax} ${ay} H${gx}`;
-    const end = pb ? `H${hx} V${stubB} H${pbx} V${to.y + pb.y + (pb.bottom ? PORT_H : 0)}` : `H${hx} V${by} H${bx}`;
-    const middle = between ? `V${bus}` : `V${Math.min(from.y, stubA ?? from.y) - 7 - lane * L} H${gutter} V${byway}`;
+    const start = A ? `M${from.x + A.px} ${from.y + A.mouth} V${from.y + A.stub} H${gx}` : `M${ax} ${ay} H${gx}`;
+    const end = B ? `H${hx} V${to.y + B.stub} H${to.x + B.px} V${to.y + B.mouth}` : `H${hx} V${by} H${bx}`;
+    const middle = between ? `V${bus}` : `V${reachTop(from) - 7 - lane * L} H${gutter} V${byway}`;
+    const pa = A && from.ports?.find((p) => samePort(p.name, link.aPort));
+    const pb = B && to.ports?.find((p) => samePort(p.name, link.bPort));
+    const at = (n: LNode, e: PanelEnd, text: string): LEdge["la"] => ({ x: n.x + e.px - 2.5, y: e.bottom ? n.y + (n.h ?? 0) + 3 : n.y - 3, text, vertical: true, anchor: e.bottom ? "end" : "start" });
     edges.push({
       id: JSON.stringify([a, link.aPort, b, link.bPort]),
       link,
@@ -351,19 +537,38 @@ export function diagramLayout(t: Tables, positions: DiagramPositions = {}, locat
       b,
       d: `${start} ${middle} ${end}`,
       root: from.root ?? to.root,
-      fiber: /fiber|fibre|sfp|optic/i.test(link.notes) || Boolean(pa?.sfp && (!pb || pb.sfp)),
-      la: pa ? { x: pax + 3, y: (stubA ?? 0) - 2, text: link.aPort } : { x: ax + 2, y: ay - 3, text: link.aPort },
-      lb: pb ? { x: pbx - 3, y: (stubB ?? 0) - 2, text: link.bPort ?? "" } : { x: bx - 2, y: by - 3, text: link.bPort ?? "" },
+      fiber: isFiber(link.notes, pa, pb),
+      la: A ? at(from, A, link.aPort) : { x: ax + 2, y: ay - 3, text: link.aPort },
+      lb: B ? at(to, B, link.bPort ?? "") : { x: bx - 2, y: by - 3, text: link.bPort ?? "" },
     });
   }
   for (const { link } of backbone.edges) wire(link, normKey(link.a), normKey(link.b));
-  for (const e of t.endpoints)
-    if (e.switch && e.port)
+  const hung = new Map(hangs.map((h) => [h.ep, h]));
+  for (const e of t.endpoints) {
+    if (!e.switch || !e.port) continue;
+    const h = hung.get(endpointId(e.name));
+    const s = h && index.get(h.sw),
+      n = h && index.get(h.ep);
+    if (h && s && n) {
+      const p = s.ports?.find((x) => samePort(x.name, h.port));
+      edges.push({
+        id: JSON.stringify([h.sw, h.port, h.ep, null]),
+        link: { a: String(e.switch), aPort: String(e.port), b: String(e.name), bPort: null, trunk: false, notes: "" },
+        a: h.sw,
+        b: h.ep,
+        d: h.d(s, n),
+        root: s.root,
+        fiber: isFiber("", p),
+        la: h.label(s, n),
+        lb: { x: n.x, y: n.y, text: "" },
+      });
+    } else
       wire(
         { a: String(e.switch), aPort: String(e.port), b: String(e.name), bPort: null, trunk: false, notes: "" },
         normKey(e.switch),
         endpointId(e.name),
       );
+  }
   const roots = nodes.filter((n) => n.core).map((n) => n.id);
   return { nodes, cards, edges, roots, width: Math.max(width, roots.length * 150 + 230), height };
 }
