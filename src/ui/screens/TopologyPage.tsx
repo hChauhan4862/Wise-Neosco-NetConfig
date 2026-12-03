@@ -208,7 +208,8 @@ export function TopologyPage() {
   // React state follows once per frame, only for the zoom %, the minimap and the buttons.
   const wrap = useRef<HTMLDivElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
-  const stage = useRef<HTMLDivElement | null>(null);
+  /** The pan / zoom group inside the screen-sized SVG (only what is on screen gets painted). */
+  const stage = useRef<SVGGElement | null>(null);
   const viewRef = useRef<View>({ x: 0, y: 0, k: 1 });
   const [view, setView] = useState<View>(viewRef.current);
   const frame = useRef(0);
@@ -218,7 +219,7 @@ export function TopologyPage() {
   const gestureStart = useRef(1);
 
   const paint = (v: View) => {
-    if (stage.current) stage.current.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.k})`;
+    stage.current?.setAttribute("transform", `translate(${v.x} ${v.y}) scale(${v.k})`);
   };
   const apply = useCallback((v: View) => {
     viewRef.current = v;
@@ -314,7 +315,7 @@ export function TopologyPage() {
   }, [layout]);
 
   // Callback refs: listeners are (re)attached whenever the canvas mounts.
-  const stageRef = useCallback((el: HTMLDivElement | null) => {
+  const stageRef = useCallback((el: SVGGElement | null) => {
     stage.current = el;
     if (el) paint(viewRef.current);
   }, []);
@@ -901,7 +902,12 @@ export function TopologyPage() {
             onDoubleClick={onDoubleClick}
             tabIndex={0}
           >
-            <div ref={stageRef} className="topo-stage" style={{ width: W, height: H }}>
+            {/* A screen-sized SVG with the drawing in a transformed group: the browser paints only
+                the visible part. (A drawing-sized element scaled with CSS is one huge layer, which
+                browsers paint in tiles and leave partly blank on large sites.) */}
+            <svg className="topo-screen" width="100%" height="100%">
+              <g ref={stageRef}>
+              <rect className="topo-sheet" width={W} height={H} rx={6} />
               <TopologySvg
                 layout={layout}
                 hover={selected || rubber ? null : hover}
@@ -918,11 +924,12 @@ export function TopologyPage() {
                 legend={false}
               />
               {rubber && (
-                <svg className="topo-rubber" width={W} height={H}>
+                <g className="topo-rubber">
                   <line x1={PAD + rubber.x1} y1={PAD + rubber.y1} x2={PAD + rubber.x2} y2={PAD + rubber.y2} />
-                </svg>
+                </g>
               )}
-            </div>
+              </g>
+            </svg>
           </div>
         )}
         {layout.nodes.length > 0 && (

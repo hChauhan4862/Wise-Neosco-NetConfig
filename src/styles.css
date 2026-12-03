@@ -1764,11 +1764,14 @@ ins {
 .topo-canvas:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
-.topo-stage {
-  transform-origin: 0 0;
-  will-change: transform;
-  box-shadow: var(--shadow-pop);
-  border-radius: 6px;
+.topo-screen {
+  position: absolute;
+  inset: 0;
+}
+.topo-sheet {
+  fill: none;
+  stroke: var(--line);
+  vector-effect: non-scaling-stroke;
 }
 .topo-canvas svg {
   display: block;
@@ -2406,7 +2409,7 @@ ins {
 .diagram-ports button { font-size: 11px; padding: 5px 2px; }
 .diagram-cable { display: grid; gap: 8px; margin-top: 10px; }
 .diagram-cable label { display: grid; gap: 4px; }
-.topo-stage [data-node], .topo-stage [data-edge] { cursor: pointer; }
+.topo-screen [data-node], .topo-screen [data-edge] { cursor: pointer; }
 @media (max-width: 759px) {
   .topo-panel { top: auto; bottom: 0; right: 0; width: 100%; max-height: 46%; overscroll-behavior: contain; }
 }
@@ -2570,15 +2573,8 @@ button.is-on {
 .topo-canvas.editing [data-node] {
   cursor: move;
 }
-.topo-stage {
-  position: relative;
-}
 .topo-rubber {
-  position: absolute;
-  left: 0;
-  top: 0;
   pointer-events: none;
-  overflow: visible;
 }
 .topo-rubber line {
   stroke: var(--accent);
